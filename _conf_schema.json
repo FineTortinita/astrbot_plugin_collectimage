@@ -70,7 +70,7 @@
     "default": 300
   },
   "thumbnail_cache_size": {
-    "description": "缩略图 LRU 缓存数量。缓存已生成的缩略图，避免重复计算。增大可减少重复生成但增加内存占用。推荐值：500-2000，根据图片数量调整。",
+    "description": "磁盘缩略图缓存数量上限，超过后按最近使用时间淘汰。",
     "type": "int",
     "default": 500
   },
@@ -96,9 +96,29 @@
     "default": true
   },
   "enable_llm_content": {
-    "description": "启用图片内容识别（生成标签与描述）。关闭后将跳过标签和描述生成，图片仅做哈希去重与尺寸过滤。",
+    "description": "启用视觉模型生成标签与描述。角色由 AnimeTrace 单独识别。",
     "type": "bool",
     "default": true
+  },
+  "enable_llm_tools": {
+    "description": "允许模型调用图库搜索、图片发送及别名解析工具。",
+    "type": "bool",
+    "default": true
+  },
+  "bangumi_sync_enabled": {
+    "description": "启动后定期检查 Bangumi Archive，发现新版本时自动同步角色和作品别名。",
+    "type": "bool",
+    "default": true
+  },
+  "bangumi_sync_interval_hours": {
+    "description": "自动检查 Bangumi Archive 的间隔（小时）。",
+    "type": "int",
+    "default": 168
+  },
+  "bangumi_archive_meta_url": {
+    "description": "Bangumi Archive 最新归档元数据地址。",
+    "type": "string",
+    "default": "https://raw.githubusercontent.com/bangumi/Archive/master/aux/latest.json"
   },
   "duplicate_reply_probability": {
     "description": "重复图片回复概率（0-100）。当监控群聊中发送的图片已存在于数据库时，以此概率引用原消息并回复提示。0 表示不回复，100 表示必定回复。",
@@ -130,12 +150,12 @@
     "default": 3
   },
   "anime_trace_max_retries": {
-    "description": "AnimeTrace 被限流（HTTP 429 / 返回错误框 / 提示繁忙）、超时或 5xx 时的最大重试次数（0-5）。限流按间隔×2^n 指数退避，最长 60 秒。",
+    "description": "AnimeTrace 遇到限流、超时或 5xx 时的最大重试次数（0-8）。指数退避上限 90 秒，另加随机延迟。",
     "type": "int",
-    "default": 2
+    "default": 3
   },
   "anime_trace_cooldown": {
-    "description": "AnimeTrace 重试耗尽仍被限流时的熔断冷却时间（秒）。冷却期内不再请求 AnimeTrace，直接回退 VLM 识别角色，避免持续触发限流。设为 0 关闭熔断。",
+    "description": "重试耗尽仍被限流时暂停角色识别的秒数，设为 0 关闭冷却。",
     "type": "int",
     "default": 120
   },

@@ -2,6 +2,7 @@ import asyncio
 import base64
 import hashlib
 import ipaddress
+import math
 import json
 import os
 import random
@@ -25,6 +26,8 @@ from astrbot.api.star import Context, Star, register, StarTools
 from astrbot.core.message.components import Image, Forward, Plain, Reply
 from astrbot.core.star.filter.command import GreedyStr
 
+from .animetrace_stats import TraceStats, parse_retry_after
+from .bangumi_sync import BangumiSync
 from .database import Database
 
 
@@ -125,7 +128,12 @@ class CollectImagePlugin(Star):
         self.images_dir = os.path.join(self.plugin_dir, "images")
         os.makedirs(self.images_dir, exist_ok=True)
         
-        self.db = Database(self.plugin_dir)
+        self.db = Database(self.plugin_dir, defer_backfill=True)
+        self.bangumi_sync = BangumiSync(self)
+        self._sync_scheduler = None
+        self._api_session = None
+        self._download_session = None
+        self._download_resolver = None
         self.tags_library = self._load_tags_library()
         
         # 图片处理队列 - 串行处理所有图片
@@ -197,11 +205,11 @@ class CollectImagePlugin(Star):
 
     async def _init_async(self):
         """异步初始化 - 启动队列处理器"""
-        # 启动图片处理 worker
         self._worker_task = asyncio.create_task(self._image_worker())
-        
-        # 初始化别名
+        await asyncio.to_thread(self.db.backfill_indexes)
         await self._init_aliases_async()
+        if self.bangumi_sync.enabled:
+            self._sync_scheduler = asyncio.create_task(self.bangumi_sync.schedule())
 
         # 为存量图片补算/重算感知哈希（旧版 16 位 hex 会被识别并重算）
         await self._backfill_phashes()
@@ -322,7 +330,7 @@ class CollectImagePlugin(Star):
                 saved_image_path = image_path
                 logger.info(f"[CollectImage] 图片已保存: {image_path}")
                 
-                ident = await self.identify_characters(local_path, result.get("character") or "", event)
+                ident = await self.identify_characters(local_path)
                 character = ident["character"]
                 confirmed = ident["confirmed"]
                 ai_detect = ident["ai_detect"]
@@ -418,6 +426,22 @@ class CollectImagePlugin(Star):
         except (TypeError, ValueError):
             return False
 
+    def api_session(self):
+        session = getattr(self, '_api_session', None)
+        if session is None or session.closed:
+            self._api_session = aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar())
+        return self._api_session
+
+    def download_session(self):
+        session = getattr(self, '_download_session', None)
+        if session is None or session.closed:
+            self._download_resolver = PublicOnlyResolver()
+            connector = aiohttp.TCPConnector(resolver=self._download_resolver, ttl_dns_cache=0)
+            self._download_session = aiohttp.ClientSession(
+                timeout=aiohttp.ClientTimeout(total=30, connect=10, sock_read=15),
+                connector=connector, cookie_jar=aiohttp.DummyCookieJar())
+        return self._download_session
+
     async def _download_image_safely(self, url: str) -> str:
         """Download an image with DNS, redirect, byte and pixel limits."""
         if not self._is_safe_url(url):
@@ -425,65 +449,59 @@ class CollectImagePlugin(Star):
 
         max_bytes = self._get_positive_int_config("max_download_size_mb", 10) * 1024 * 1024
         max_pixels = self._get_positive_int_config("max_image_pixels", 40_000_000)
-        timeout = aiohttp.ClientTimeout(total=30, connect=10, sock_read=15)
-        connector = aiohttp.TCPConnector(
-            resolver=PublicOnlyResolver(),
-            ttl_dns_cache=0,
-        )
         current_url = url
+        session = self.download_session()
+        for _ in range(4):
+            if not self._is_safe_url(current_url):
+                raise ValueError("重定向目标不安全")
 
-        async with aiohttp.ClientSession(timeout=timeout, connector=connector) as session:
-            for _ in range(4):
-                if not self._is_safe_url(current_url):
-                    raise ValueError("重定向目标不安全")
+            async with session.get(current_url, allow_redirects=False) as response:
+                if response.status in (301, 302, 303, 307, 308):
+                    location = response.headers.get("Location")
+                    if not location:
+                        raise ValueError("重定向缺少Location")
+                    current_url = urljoin(current_url, location)
+                    continue
 
-                async with session.get(current_url, allow_redirects=False) as response:
-                    if response.status in (301, 302, 303, 307, 308):
-                        location = response.headers.get("Location")
-                        if not location:
-                            raise ValueError("重定向缺少Location")
-                        current_url = urljoin(current_url, location)
-                        continue
+                if response.status != 200:
+                    raise ValueError(f"图片下载失败 HTTP {response.status}")
 
-                    if response.status != 200:
-                        raise ValueError(f"图片下载失败 HTTP {response.status}")
+                if response.content_length is not None and response.content_length > max_bytes:
+                    raise ValueError("图片超过下载大小限制")
 
-                    if response.content_length is not None and response.content_length > max_bytes:
-                        raise ValueError("图片超过下载大小限制")
+                content_type = response.headers.get("Content-Type", "").split(";", 1)[0].lower()
+                if content_type and not (
+                    content_type.startswith("image/")
+                    or content_type == "application/octet-stream"
+                ):
+                    raise ValueError(f"远程内容不是图片: {content_type}")
 
-                    content_type = response.headers.get("Content-Type", "").split(";", 1)[0].lower()
-                    if content_type and not (
-                        content_type.startswith("image/")
-                        or content_type == "application/octet-stream"
-                    ):
-                        raise ValueError(f"远程内容不是图片: {content_type}")
+                suffix = os.path.splitext(urlparse(current_url).path)[1].lower()
+                if suffix not in (".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp"):
+                    suffix = ".img"
 
-                    suffix = os.path.splitext(urlparse(current_url).path)[1].lower()
-                    if suffix not in (".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp"):
-                        suffix = ".img"
+                tmp_path = None
+                try:
+                    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+                        tmp_path = tmp.name
+                        total = 0
+                        async for chunk in response.content.iter_chunked(64 * 1024):
+                            total += len(chunk)
+                            if total > max_bytes:
+                                raise ValueError("图片超过下载大小限制")
+                            tmp.write(chunk)
 
-                    tmp_path = None
-                    try:
-                        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-                            tmp_path = tmp.name
-                            total = 0
-                            async for chunk in response.content.iter_chunked(64 * 1024):
-                                total += len(chunk)
-                                if total > max_bytes:
-                                    raise ValueError("图片超过下载大小限制")
-                                tmp.write(chunk)
+                    with PILImage.open(tmp_path) as image:
+                        width, height = image.size
+                        if width <= 0 or height <= 0 or width * height > max_pixels:
+                            raise ValueError("图片像素数量超过限制")
+                        image.verify()
 
-                        with PILImage.open(tmp_path) as image:
-                            width, height = image.size
-                            if width <= 0 or height <= 0 or width * height > max_pixels:
-                                raise ValueError("图片像素数量超过限制")
-                            image.verify()
-
-                        return tmp_path
-                    except Exception:
-                        if tmp_path and os.path.exists(tmp_path):
-                            os.remove(tmp_path)
-                        raise
+                    return tmp_path
+                except Exception:
+                    if tmp_path and os.path.exists(tmp_path):
+                        os.remove(tmp_path)
+                    raise
 
         raise ValueError("图片重定向次数过多")
 
@@ -536,7 +554,7 @@ class CollectImagePlugin(Star):
             saved_image_path = image_path
             logger.info(f"[CollectImage] 转发图片已保存: {image_path}")
 
-            ident = await self.identify_characters(tmp_path, result.get("character") or "", event)
+            ident = await self.identify_characters(tmp_path)
             character = ident["character"]
             confirmed = ident["confirmed"]
             ai_detect = ident["ai_detect"]
@@ -594,47 +612,21 @@ class CollectImagePlugin(Star):
             return
         
         try:
-            with open(aliases_path, 'r', encoding='utf-8') as f:
-                aliases_data = json.load(f)
-            
-            if not aliases_data.get("character") and not aliases_data.get("work"):
-                logger.info("[CollectImage] 别名库为空，跳过导入")
+            if self.bangumi_sync.local:
                 return
-            
-            all_aliases = []
-            for alias_type, aliases_dict in aliases_data.items():
-                if alias_type in ("description", "version"):
-                    continue
-                if isinstance(aliases_dict, dict):
-                    for original_name, alias_list in aliases_dict.items():
-                        if isinstance(alias_list, list):
-                            for alias in alias_list:
-                                if alias:
-                                    all_aliases.append((alias_type, original_name, alias))
-            
-            total = len(all_aliases)
-            current_count = self.db.get_alias_count()
-            
-            if current_count >= total:
-                logger.info(f"[CollectImage] 数据库已有 {current_count} 个别名，无需导入")
+            stat = os.stat(aliases_path)
+            signature = [stat.st_size, stat.st_mtime_ns]
+            if self.db.get_meta('aliases_file') == signature and self.db.get_alias_count('bangumi'):
                 return
-            
-            logger.info(f"[CollectImage] 开始异步导入 {total} 个别名（当前已有 {current_count}）...")
-            
-            imported = 0
-            batch_size = 100
-            
-            for i in range(0, len(all_aliases), batch_size):
-                batch = all_aliases[i:i + batch_size]
-                for alias_type, original_name, alias in batch:
-                    try:
-                        if self.db.add_alias(alias_type, original_name, alias):
-                            imported += 1
-                    except Exception:
-                        pass
-                
-                await asyncio.sleep(0.5)
-            
+            state = {}
+            task = asyncio.create_task(asyncio.to_thread(self.db.import_alias_file, aliases_path, state))
+            try:
+                imported = await asyncio.shield(task)
+            except asyncio.CancelledError:
+                state['stop_requested'] = True
+                await task
+                raise
+            self.db.save_meta('aliases_file', signature)
             logger.info(f"[CollectImage] 异步导入完成，新增 {imported} 个别名")
         except Exception as e:
             logger.error(f"[CollectImage] 导入别名失败: {e}")
@@ -810,7 +802,7 @@ class CollectImagePlugin(Star):
     def _dhash_from_image(gray_image: "PILImage.Image", size: int) -> int:
         """对灰度图计算 size x size 的 dHash，返回 size*size 位整数。"""
         small = gray_image.resize((size + 1, size), PILImage.Resampling.LANCZOS)
-        pixels = list(small.getdata())
+        pixels = small.get_flattened_data() if hasattr(small, 'get_flattened_data') else list(small.getdata())
         bits = 0
         for row in range(size):
             offset = row * (size + 1)
@@ -912,12 +904,12 @@ class CollectImagePlugin(Star):
                 },
             }
             timeout = aiohttp.ClientTimeout(total=30)
-            async with aiohttp.ClientSession(timeout=timeout) as session:
-                async with session.post(f"{api_base}/systemone", headers=headers, json=payload) as resp:
-                    if resp.status != 200:
-                        logger.warning(f"[CollectImage] jev 判定接口返回 HTTP {resp.status}，降级使用原LLM筛选")
-                        return None
-                    data = await resp.json()
+            session = self.api_session()
+            async with session.post(f"{api_base}/systemone", headers=headers, json=payload, timeout=timeout) as resp:
+                if resp.status != 200:
+                    logger.warning(f"[CollectImage] jev 判定接口返回 HTTP {resp.status}，降级使用原LLM筛选")
+                    return None
+                data = await resp.json()
             noul = data.get("answers", {}).get("valid_art", {}).get("noul")
             if noul is None:
                 logger.warning(f"[CollectImage] jev 判定返回缺少 noul 字段: {data}")
@@ -928,23 +920,6 @@ class CollectImagePlugin(Star):
         except Exception as e:
             logger.warning(f"[CollectImage] jev 判定异常: {e}，降级使用原LLM筛选")
             return None
-
-    def _extract_vlm_character(self, vlm_character_text: Optional[str]) -> str:
-        """从 VLM 识别结果中提取角色名并转为 JSON 数组字符串"""
-        if not vlm_character_text:
-            return "[]"
-        cleaned = str(vlm_character_text).strip().strip('"\'')
-        invalid_patterns = ("未知", "无", "无法确定", "未识别", "none", "null", "没有角色", "无角色", "不存在", "原创")
-        if not cleaned or any(p in cleaned.lower() for p in invalid_patterns):
-            return "[]"
-        
-        parts = [p.strip() for p in re.split(r'[,，、/|&]|和', cleaned) if p.strip()]
-        valid_parts = [p for p in parts if p.lower() not in invalid_patterns and len(p) <= 50]
-        if not valid_parts:
-            return "[]"
-        
-        characters = [{"name": name, "work": ""} for name in valid_parts]
-        return json.dumps(characters, ensure_ascii=False)
 
     def _check_image_size(self, file_path: str) -> Optional[bool]:
         """检查图片尺寸，宽高阈值来自插件配置。"""
@@ -1249,109 +1224,61 @@ class CollectImagePlugin(Star):
                     raise
 
     async def _analyze_image_content(self, provider_id: str, image_url: str) -> dict:
-        """分析图片内容（标签、角色、描述）"""
-        tags_prompt = self._build_tags_prompt()
-        match_prompt = f"""{tags_prompt}
+        """提取标签与描述，兼容仅支持分步回答的模型。"""
+        tags_prompt = self._build_tags_prompt() + (
+            '每类最多选择三个匹配的中文标签，返回以分类名为键、标签数组为值的 JSON 对象。')
+        desc_prompt = '用不超过30字的一句话描述画面，省略人物姓名。'
+        prompt = tags_prompt + desc_prompt + '仅返回 {"tags": {...}, "description": "..."}。'
+        text = await self._llm_generate_with_retry(provider_id, prompt, [image_url])
 
-请分析这张图片，从上述标签中选择最匹配的标签。
-要求：
-1. 每个分类最多选择3个最相关的标签
-2. 只选择确实存在的特征，不要猜测
-3. 必须使用中文标签名返回（如"长发"、"金发"、"连衣裙"）
-4. 以JSON格式返回，格式如下：
-{{"gender": ["中文标签"], "hair": ["中文标签"], "eyes": ["中文标签"], "clothes": ["中文标签"], "pose": ["中文标签"], "style": ["中文标签"], "expression": ["中文标签"]}}
-如果某个分类没有匹配的标签，返回空列表。"""
+        def parse_object(value):
+            try:
+                return json.JSONDecoder().raw_decode(value[value.index('{'):])[0]
+            except ValueError:
+                return {}
 
-        tags_text = await self._llm_generate_with_retry(provider_id, match_prompt, [image_url])
-        try:
-            json_match = re.search(r'\{[^{}]*\}', tags_text, re.DOTALL)
-            matched_tags = self._sanitize_tags(
-                json.loads(json_match.group()) if json_match else {}
-            )
-        except (json.JSONDecodeError, ValueError):
-            matched_tags = {}
+        data = parse_object(text)
+        tags = data.get('tags')
+        if not isinstance(tags, dict):
+            tags = self._sanitize_tags(data)
+            if not tags:
+                tags = parse_object(await self._llm_generate_with_retry(provider_id, tags_prompt, [image_url]))
+        description = data.get('description')
+        if not isinstance(description, str) or not description.strip():
+            description = await self._llm_generate_with_retry(provider_id, desc_prompt, [image_url])
+        return {'tags': self._sanitize_tags(tags), 'description': self._sanitize_generated_text(description, 500)}
 
-        character = await self._vlm_recognize_character(provider_id, image_url)
-
-        desc_prompt = "请用一句话描述这张图片的主要内容，不超过30字。"
-        description = self._sanitize_generated_text(
-            await self._llm_generate_with_retry(provider_id, desc_prompt, [image_url]),
-            500,
-        )
-
-        return {"tags": matched_tags, "character": character, "description": description}
-
-    async def _vlm_recognize_character(self, provider_id: str, image_url: str) -> str:
-        char_prompt = """请识别这张图片中的角色名称（如果有）。
-包括但不限于：动漫角色、游戏角色、原创角色等。
-如果无法确定具体角色名，请回答"未知"。
-只返回角色名，不要其他解释。"""
-        return self._sanitize_generated_text(
-            await self._llm_generate_with_retry(provider_id, char_prompt, [image_url]),
-            200,
-        )
-
-    async def identify_characters(
-        self,
-        file_path: str,
-        vlm_character_text: Optional[str] = None,
-        event: Optional[AstrMessageEvent] = None,
-    ) -> dict:
-        """AnimeTrace 识别角色，未命中或异常时回退 VLM。入库流程与 WebUI 共用此方法。
-
-        vlm_character_text 为空时按需单独调用 VLM 识别角色。
-        """
-        char_result = await self.recognize_character_from_file(file_path)
-        all_results = char_result.get("all_results", []) or []
-        person_count = len(all_results)
-        confirmed_count = sum(1 for r in all_results if not r.get("not_confident", False))
-        confirmed = 1 if confirmed_count > 0 and confirmed_count == person_count else 0
-
-        character = self._extract_characters(all_results)
-        source = "animetrace"
-        if character == "[]":
-            if not vlm_character_text or not str(vlm_character_text).strip():
-                try:
-                    provider_id = await self._get_provider_id(event)
-                    if provider_id:
-                        vlm_character_text = await self._vlm_recognize_character(provider_id, file_path)
-                    else:
-                        logger.warning("[CollectImage] 未获取到可用 Provider ID，跳过 VLM 角色识别回退")
-                        vlm_character_text = ""
-                except Exception as e:
-                    logger.warning(f"[CollectImage] VLM 角色识别失败: {e}")
-                    vlm_character_text = ""
-            vlm_extracted = self._extract_vlm_character(vlm_character_text)
-            if vlm_extracted != "[]":
-                character = vlm_extracted
-                source = "vlm"
-                try:
-                    person_count = len(json.loads(vlm_extracted))
-                except Exception:
-                    person_count = 1
-                confirmed_count = 0
-                confirmed = 0
-                logger.info(f"[CollectImage] AnimeTrace识别失败或未匹配到角色，回退使用VLM识别角色: {character}")
-            else:
-                source = "none"
-                person_count = 0
-                confirmed_count = 0
-                confirmed = 0
-
-        ai_detect = char_result.get("ai_detect", "")
-        ai_detect = "true" if str(ai_detect).lower() in ("true", "1", "yes") else "false"
+    async def identify_characters(self, file_path: str, vlm_character_text=None, event=None) -> dict:
+        """仅解析 AnimeTrace 的有效候选。保留旧调用参数以兼容外部调用。"""
+        result = await self.recognize_character_from_file(file_path)
+        boxes = [box for box in result.get('all_results') or []
+                 if isinstance(box, dict) and self._extract_characters([box]) != '[]']
+        source = result.get('source')
+        if source not in ('rate_limited', 'cooldown'):
+            source = 'animetrace' if boxes else 'none'
+        else:
+            boxes = []
+        confident = sum(not box.get('not_confident') for box in boxes)
         return {
-            "character": character,
-            "confirmed": confirmed,
-            "ai_detect": ai_detect,
-            "person_count": person_count,
-            "confirmed_count": confirmed_count,
-            "source": source,
+            'character': self._extract_characters(boxes),
+            'confirmed': int(bool(boxes) and confident == len(boxes)),
+            'ai_detect': 'true' if str(result.get('ai_detect')).lower() in ('true', '1', 'yes') else 'false',
+            'person_count': len(boxes), 'confirmed_count': confident, 'source': source,
+            'rate_limited': source in ('rate_limited', 'cooldown'),
+            'cooldown_remaining_s': result.get('cooldown_remaining_s', 0),
         }
 
     async def analyze_image(self, image_url: str, event: AstrMessageEvent) -> dict:
         try:
             provider_id = await self._get_provider_id(event)
+            if not provider_id:
+                return {'filter_result': '错误', 'reason': '没有可用的视觉模型', 'tags': {}, 'description': ''}
+
+            async def content_result():
+                content = {'tags': {}, 'description': ''}
+                if self.config.get('enable_llm_content', True):
+                    content = await self._analyze_image_content(provider_id, image_url)
+                return {'filter_result': '有效', 'reason': '', **content}
 
             filter_prompt = getattr(self.config, "filter_prompt", "") or """请判断这张图片是否是有效的绘画素材。
 有效：有人物、角色、场景、物品等具体内容的动漫风格绘画、插画 CG、漫画、游戏立绘等人工绘制的图片。
@@ -1377,8 +1304,7 @@ class CollectImagePlugin(Star):
                 jev_valid = await self._jev_decide_valid_art(jev_summary)
                 if jev_valid is True:
                     logger.info("[CollectImage] 筛选结果: 有效 (jev)")
-                    content = await self._analyze_image_content(provider_id, image_url)
-                    return {"filter_result": "有效", "reason": "", **content}
+                    return await content_result()
                 if jev_valid is False:
                     logger.info("[CollectImage] 筛选结果: 无效 (jev)")
                     return {
@@ -1402,12 +1328,7 @@ class CollectImagePlugin(Star):
                     "description": ""
                 }
 
-            content = await self._analyze_image_content(provider_id, image_url)
-            return {
-                "filter_result": "有效",
-                "reason": "",
-                **content
-            }
+            return await content_result()
 
         except Exception as e:
             logger.error(f"[CollectImage] 分析失败: {e}")
@@ -1437,9 +1358,28 @@ class CollectImagePlugin(Star):
     def _anime_trace_state(self) -> dict:
         state = getattr(self, "_anime_trace_rt", None)
         if state is None:
-            state = {"lock": asyncio.Lock(), "last_request": 0.0, "cooldown_until": 0.0}
+            state = dict(lock=asyncio.Lock(), last_request=0.0, cooldown_until=0.0,
+                         retrying=False, current_backoff_s=0, active_retry_attempt=0, queue_depth=0,
+                         stats=TraceStats(getattr(self, 'db', None)))
             self._anime_trace_rt = state
         return state
+
+    def _trace_config(self):
+        return dict(delay=self._get_positive_int_config('anime_trace_delay', 3),
+                    max_retries=min(self._get_nonneg_int_config('anime_trace_max_retries', 3), 8),
+                    cooldown=self._get_nonneg_int_config('anime_trace_cooldown', 120),
+                    timeout=self._get_positive_int_config('anime_trace_timeout', 30))
+
+    def get_animetrace_stats(self):
+        state = self._anime_trace_state()
+        return state['stats'].snapshot(state, self._trace_config())
+
+    def reset_animetrace_cooldown(self, reset_counters=False):
+        state = self._anime_trace_state()
+        state['cooldown_until'] = 0
+        if reset_counters:
+            state['stats'].reset()
+        return self.get_animetrace_stats()
 
     async def _anime_trace_post_once(self, form_fields: dict) -> tuple:
         """发送一次请求。返回 (kind, payload, retry_after)。
@@ -1457,28 +1397,19 @@ class CollectImagePlugin(Star):
         }
         timeout_s = self._get_positive_int_config('anime_trace_timeout', 30)
         try:
-            async with aiohttp.ClientSession() as session:
-                async with session.post(
-                    self._ANIME_TRACE_URL,
-                    data=form,
-                    headers=headers,
-                    timeout=aiohttp.ClientTimeout(total=timeout_s),
-                ) as resp:
-                    if resp.status == 429:
-                        try:
-                            retry_after = float(resp.headers.get('Retry-After', 0) or 0)
-                        except (TypeError, ValueError):
-                            retry_after = 0.0
-                        return "rate_limited", "HTTP 429", retry_after
-                    if resp.status >= 500 or resp.status in (408, 425):
-                        return "retryable", f"HTTP {resp.status}", 0.0
-                    if resp.status != 200:
-                        return "fatal", f"HTTP {resp.status}", 0.0
-                    try:
-                        result = await resp.json(content_type=None)
-                    except Exception:
-                        text = (await resp.text())[:200]
-                        return "retryable", f"非 JSON 响应: {text!r}", 0.0
+            session = self.api_session()
+            async with session.post(self._ANIME_TRACE_URL, data=form, headers=headers,
+                                    timeout=aiohttp.ClientTimeout(total=timeout_s)) as resp:
+                if resp.status == 429:
+                    return 'rate_limited', 'HTTP 429', parse_retry_after(resp.headers.get('Retry-After'))
+                if resp.status >= 500 or resp.status in (408, 425):
+                    return 'retryable', f'HTTP {resp.status}', 0.0
+                if resp.status != 200:
+                    return 'fatal', f'HTTP {resp.status}', 0.0
+                try:
+                    result = await resp.json(content_type=None)
+                except ValueError:
+                    return 'retryable', '非 JSON 响应', 0.0
         except asyncio.TimeoutError:
             return "retryable", f"请求超时 ({timeout_s}s)", 0.0
         except aiohttp.ClientError as e:
@@ -1489,17 +1420,17 @@ class CollectImagePlugin(Star):
 
         code = result.get("code")
         if code != 0:
-            msg = str(result.get("detail") or result.get("zh_message") or result.get("msg") or code)
-            if any(kw in msg.lower() for kw in self._ANIME_TRACE_BUSY_KEYWORDS):
+            msg = ' '.join(str(result.get(k) or '') for k in ('detail', 'zh_message', 'msg', 'message'))
+            if str(code) == '429' or any(kw in msg.lower() for kw in self._ANIME_TRACE_BUSY_KEYWORDS):
                 return "rate_limited", f"code={code}, msg={msg}", 0.0
             return "fatal", f"code={code}, msg={msg}", 0.0
 
         data = result.get("data", []) or []
-        valid_data = [item for item in data if isinstance(item, dict) and item.get("box_id") != "error"]
-        error_boxes = len(data) - len(valid_data)
-        if not valid_data and error_boxes:
-            # AnimeTrace 在限流 / 匿名额度耗尽时会返回 code=0 + box_id=error 的伪结果
-            return "rate_limited", f"返回 {error_boxes} 个错误框 (box_id=error): {data[0]}", 0.0
+        if not isinstance(data, list) or any(not isinstance(item, dict) for item in data):
+            return 'retryable', '响应框格式异常', 0.0
+        valid_data = [item for item in data if item.get('box_id') != 'error']
+        if data and not valid_data:
+            return 'rate_limited', f'box_id=error ({len(data)})', 0.0
         return "ok", {"ai": str(result.get("ai", "")), "data": valid_data}, 0.0
 
     async def recognize_character(self, image_url: Optional[str] = None, image_base64: Optional[str] = None) -> dict:
@@ -1507,7 +1438,7 @@ class CollectImagePlugin(Star):
 
         - 全局串行 + 最小请求间隔（anime_trace_delay），无论成败都计入间隔；
         - 429 / 错误框 / 繁忙 / 超时 / 5xx 指数退避重试（anime_trace_max_retries）；
-        - 重试耗尽仍被限流则进入熔断冷却（anime_trace_cooldown），冷却期内直接回退 VLM。
+        - 重试耗尽仍被限流时进入熔断冷却。
         """
         if image_base64:
             fields = {'base64': image_base64}
@@ -1519,59 +1450,70 @@ class CollectImagePlugin(Star):
         fields.update({'model': 'animetrace-yuri-4.2', 'is_multi': '1', 'ai_detect': '1'})
 
         state = self._anime_trace_state()
-        min_interval = self._get_positive_int_config('anime_trace_delay', 3)
-        max_retries = min(self._get_nonneg_int_config('anime_trace_max_retries', 2), 5)
-        cooldown = self._get_nonneg_int_config('anime_trace_cooldown', 120)
+        state['queue_depth'] += 1
+        try:
+            await state['lock'].acquire()
+        finally:
+            state['queue_depth'] -= 1
+        try:
+            return await self._trace_request(fields, state)
+        finally:
+            state.update(retrying=False, current_backoff_s=0, active_retry_attempt=0)
+            state['lock'].release()
 
-        async with state["lock"]:
-            now = time.monotonic()
-            if now < state["cooldown_until"]:
-                remain = int(state["cooldown_until"] - now)
-                logger.info(f"[CollectImage] AnimeTrace 处于限流冷却中（剩余 {remain}s），直接回退大模型视觉识别")
-                return {"character": "未知", "ai_detect": "冷却中", "all_results": []}
+    async def _trace_request(self, fields, state):
+        config = self._trace_config()
+        stats = state['stats']
+        remaining = math.ceil(state['cooldown_until'] - time.monotonic())
+        if remaining > 0:
+            stats.record(cooldown_skipped_count=1)
+            return dict(character='未知', all_results=[], ai_detect='冷却中', source='cooldown',
+                        cooldown_remaining_s=remaining, rate_limited=True)
 
-            last_kind, last_detail = "fatal", ""
-            for attempt in range(max_retries + 1):
-                wait = state["last_request"] + min_interval - time.monotonic()
-                if wait > 0:
-                    await asyncio.sleep(wait)
-                try:
-                    kind, payload, retry_after = await self._anime_trace_post_once(fields)
-                except Exception as e:
-                    kind, payload, retry_after = "fatal", f"异常: {e}", 0.0
-                state["last_request"] = time.monotonic()
-                last_kind, last_detail = kind, payload
+        interval = config['delay']
+        for attempt in range(config['max_retries'] + 1):
+            wait = state['last_request'] + interval - time.monotonic()
+            if wait > 0:
+                await asyncio.sleep(wait)
+            started = time.monotonic()
+            try:
+                kind, payload, retry_after = await self._anime_trace_post_once(fields)
+            except Exception as exc:
+                kind, payload, retry_after = 'fatal', str(exc), 0.0
+            finally:
+                state['last_request'] = time.monotonic()
+            metrics = dict(latency=(state['last_request'] - started) * 1000,
+                           retry_count=int(attempt > 0))
+            if kind == 'ok':
+                boxes = payload['data']
+                found = self._extract_characters(boxes) != '[]'
+                stats.record(**metrics, success_count=int(found), empty_count=int(not found),
+                             retry_recovered_count=int(attempt > 0))
+                return dict(character='未知', ai_detect=payload['ai'], all_results=boxes,
+                            source='animetrace' if found else 'none', rate_limited=False,
+                            cooldown_remaining_s=0)
 
-                if kind == "ok":
-                    valid_data = payload["data"]
-                    ai_detect = payload["ai"]
-                    if not valid_data:
-                        logger.info("[CollectImage] AnimeTrace 未检测到角色 (data 为空)，将回退至大模型视觉识别")
-                    else:
-                        logger.info(f"[CollectImage] 角色识别成功，共 {len(valid_data)} 个结果, AI检测: {ai_detect}")
-                    return {"character": "未知", "ai_detect": ai_detect, "all_results": valid_data}
-
-                if kind == "fatal" or attempt >= max_retries:
-                    break
-
-                if kind == "rate_limited":
-                    backoff = min_interval * (2 ** (attempt + 1))
-                else:
-                    backoff = min_interval * (attempt + 1)
-                backoff = min(max(backoff, retry_after), 60) + random.uniform(0, 1)
-                logger.warning(
-                    f"[CollectImage] AnimeTrace {'被限流' if kind == 'rate_limited' else '请求失败'}: {payload}，"
-                    f"{backoff:.1f}s 后第 {attempt + 1}/{max_retries} 次重试"
-                )
-                await asyncio.sleep(backoff)
-
-            if last_kind == "rate_limited" and cooldown > 0:
-                state["cooldown_until"] = time.monotonic() + cooldown
-                logger.warning(f"[CollectImage] AnimeTrace 持续限流: {last_detail}，暂停调用 {cooldown}s，期间回退大模型视觉识别")
+            limited = kind == 'rate_limited'
+            if limited:
+                metrics.update(limit_reason=payload, http_429_count=int(payload == 'HTTP 429'),
+                               rate_limit_box_count=int('box_id=error' in payload or payload == 'error box'))
             else:
-                logger.warning(f"[CollectImage] AnimeTrace 识别失败: {last_detail}，将回退至大模型视觉识别")
-            label = "限流" if last_kind == "rate_limited" else "识别失败"
-            return {"character": "未知", "ai_detect": label, "all_results": []}
+                metrics['error'] = payload
+            if kind == 'fatal' or attempt == config['max_retries']:
+                cooldown = config['cooldown'] if limited else 0
+                state['cooldown_until'] = time.monotonic() + cooldown if cooldown else 0
+                stats.record(**metrics, exhausted_count=int(kind != 'fatal'),
+                             cooldown_trigger_count=int(cooldown > 0))
+                logger.warning(f'[CollectImage] AnimeTrace 请求失败，{payload}')
+                return dict(character='未知', all_results=[], ai_detect='限流' if limited else '识别失败',
+                            source='rate_limited' if limited else 'none', rate_limited=limited,
+                            cooldown_remaining_s=cooldown)
+            stats.record(**metrics)
+            backoff = min(max(interval * (2 ** (attempt + 1)), retry_after), 90.0) + random.uniform(0.2, 1.2)
+            state.update(retrying=True, current_backoff_s=backoff, active_retry_attempt=attempt + 1)
+            logger.warning(f'[CollectImage] AnimeTrace {payload}，{backoff:.1f}s 后重试')
+            await asyncio.sleep(backoff)
+            state['current_backoff_s'] = 0
 
     async def recognize_character_from_file(self, file_path: str) -> dict:
         """从本地文件识别角色（使用 base64 上传），图片过大时自动压缩"""
@@ -1633,7 +1575,7 @@ class CollectImagePlugin(Star):
             if item.get("box_id") == "error":
                 continue
             char_list = item.get("character", [])
-            if not char_list:
+            if not isinstance(char_list, list) or not char_list:
                 continue
             
             # 根据 not_confident 决定取几个
@@ -1641,8 +1583,10 @@ class CollectImagePlugin(Star):
             max_take = 2 if is_not_confident else 1
             
             for char_info in char_list[:max_take]:
-                char_name = str(char_info.get("character", "")).strip()
-                char_work = str(char_info.get("work", "")).strip()
+                if not isinstance(char_info, dict):
+                    continue
+                char_name = str(char_info.get('character') or '').strip()
+                char_work = str(char_info.get('work') or '').strip()
                 if not char_name:
                     continue
                 # 过滤包含错误文案的伪结果
@@ -1783,6 +1727,53 @@ class CollectImagePlugin(Star):
             parts.append("未找到 " + "、".join(f"#{i}" for i in missing))
         yield event.plain_result("；".join(parts)).stop_event()
 
+    @filter.llm_tool(name="search_moe_images")
+    async def search_moe_images(self, event: AstrMessageEvent, query: str = "", character: str = "",
+                                work: str = "", tag: str = "", count: int = 1,
+                                send_image: bool = True) -> str:
+        """检索图库，支持中文、日文和罗马音别名。多个条件须同时满足。
+
+        Args:
+            query (str): 角色、作品、标签或画面描述关键词。
+            character (str): 限定角色名称或别名。
+            work (str): 限定作品名称或别名。
+            tag (str): 限定画面标签。
+            count (int): 返回图片数量，范围 1 到 5。
+            send_image (bool): 是否向当前会话发送图片及编号。
+
+        Returns:
+            str: 图片编号、角色与作品、标签、描述和发送状态的 JSON 摘要。
+        """
+        if not self.config.get('enable_llm_tools', True):
+            return '图库工具未启用'
+        images = await asyncio.to_thread(self.db.search_images, keyword=query, character=character,
+                                         work=work, tag=tag, limit=max(1, min(int(count), 5)), random=True)
+        summary = []
+        for image in images:
+            sent = False
+            path = self._resolve_image_file(image['file_path']) if send_image else None
+            if path:
+                await event.send(event.chain_result([Image.fromFileSystem(path), Plain(f"#{image['id']}")]))
+                sent = True
+            summary.append(dict(id=image['id'], sent=sent, description=image['description'],
+                                **self.db.image_summary(image)))
+        return json.dumps({'images': summary}, ensure_ascii=False)
+
+    @filter.llm_tool(name="resolve_character_alias")
+    async def resolve_character_alias(self, event: AstrMessageEvent, name: str) -> str:
+        """查询角色或作品的标准名称、别名和图库收录数量。
+
+        Args:
+            name (str): 需要解析的角色名、作品名或别名。
+
+        Returns:
+            str: Bangumi 名称、别名、图库实际名称及匹配张数的 JSON 摘要。
+        """
+        if not self.config.get('enable_llm_tools', True):
+            return '图库工具未启用'
+        result = await asyncio.to_thread(self.db.resolve_alias, name)
+        return json.dumps(result, ensure_ascii=False)
+
     def _moe_image_result(self, event: AstrMessageEvent, img: dict):
         return event.chain_result([
             Image.fromFileSystem(img["file_path"]),
@@ -1803,7 +1794,7 @@ class CollectImagePlugin(Star):
         kw, count = _parse_moe_args(args)
 
         if not kw:
-            results = self.db.search_all_random_with_alias(keyword="", limit=1)
+            results = await asyncio.to_thread(self.db.search_all_random_with_alias, keyword="", limit=1)
             if not results:
                 yield event.plain_result("暂无图片").stop_event()
                 return
@@ -1823,11 +1814,11 @@ class CollectImagePlugin(Star):
             return
         
         # 优先搜索角色（含别名匹配）
-        results = self.db.search_character_random_with_alias(keyword=kw, limit=count)
+        results = await asyncio.to_thread(self.db.search_character_random_with_alias, keyword=kw, limit=count)
         
         # 角色没找到再搜索标签和描述（含别名匹配）
         if not results:
-            results = self.db.search_all_random_with_alias(keyword=kw, limit=count)
+            results = await asyncio.to_thread(self.db.search_all_random_with_alias, keyword=kw, limit=count)
         
         if not results:
             yield event.plain_result(f"未找到包含「{kw}」的图片").stop_event()
@@ -1851,12 +1842,23 @@ class CollectImagePlugin(Star):
                 pass
         if self.web_server:
             await self.web_server.stop()
+        if self._sync_scheduler:
+            self._sync_scheduler.cancel()
+            await asyncio.gather(self._sync_scheduler, return_exceptions=True)
+        await self.bangumi_sync.stop()
+        for session in (self._api_session, self._download_session):
+            if session:
+                await session.close()
+        if self._download_resolver:
+            await self._download_resolver.close()
         self.db.close()
         logger.info("[CollectImage] 插件已卸载")
 
     async def reanalyze_image(self, image_path: str) -> dict:
         try:
             provider_id = await self._get_provider_id()
+            if not provider_id:
+                raise ValueError('没有可用的视觉模型')
             image_url = f"file://{image_path}"
 
             content = await self._analyze_image_content(provider_id, image_url)

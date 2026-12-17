@@ -4,6 +4,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
+if not __package__:
+    import _bootstrap  # noqa: F401
+
 from astrbot_plugin_collectimage.main import (
     CollectImagePlugin,
     _is_public_ip,

@@ -2,6 +2,9 @@ import asyncio
 import unittest
 from unittest import mock
 
+if not __package__:
+    import _bootstrap  # noqa: F401
+
 from astrbot_plugin_collectimage.main import CollectImagePlugin
 
 

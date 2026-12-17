@@ -9,9 +9,10 @@ import os
 import secrets
 import threading
 import time
-from collections import deque
+from collections import OrderedDict, deque
 from pathlib import Path
 from typing import Any, Optional
+from urllib.parse import urlparse
 
 from aiohttp import web
 from PIL import Image
@@ -61,16 +62,43 @@ def _get_thumbnail_cache_dir() -> Path:
     return THUMBNAIL_CACHE_DIR
 
 
-def _generate_thumbnail_cached(image_path: str, thumbnail_size: int = DEFAULT_THUMBNAIL_SIZE) -> bytes:
-    """生成缩略图（带文件缓存）"""
+_thumbnail_lock = threading.Lock()
+_thumbnail_order = OrderedDict()
+_indexed_directory = None
+
+
+def _thumbnail_key(image_path, size):
+    stat = os.stat(image_path)
+    identity = f'{image_path}_{size}_{stat.st_mtime_ns}_{stat.st_size}'
+    return hashlib.sha256(identity.encode()).hexdigest()
+
+
+def _track_thumbnail(cache_file, limit):
+    # Reconstruct disk order once, then mirror mtime changes under the cache lock.
+    global _indexed_directory
+    directory = cache_file.parent
+    if _indexed_directory != directory:
+        files = sorted(directory.glob('*.jpg'), key=lambda path: path.stat().st_mtime_ns)
+        _thumbnail_order.clear()
+        _thumbnail_order.update((path, None) for path in files)
+        _indexed_directory = directory
+    _thumbnail_order[cache_file] = None
+    _thumbnail_order.move_to_end(cache_file)
+    while len(_thumbnail_order) > limit:
+        oldest, _ = _thumbnail_order.popitem(last=False)
+        oldest.unlink(missing_ok=True)
+
+
+def _generate_thumbnail_cached(image_path: str, thumbnail_size: int = DEFAULT_THUMBNAIL_SIZE,
+                               cache_size: int = DEFAULT_THUMBNAIL_CACHE_SIZE) -> bytes:
     try:
-        import hashlib
         cache_dir = _get_thumbnail_cache_dir()
-        cache_key = hashlib.md5(f"{image_path}_{thumbnail_size}".encode()).hexdigest()
-        cache_file = cache_dir / f"{cache_key}.jpg"
-        
-        if cache_file.exists():
-            return cache_file.read_bytes()
+        cache_file = cache_dir / f'{_thumbnail_key(image_path, thumbnail_size)}.jpg'
+        with _thumbnail_lock:
+            if cache_file.exists():
+                cache_file.touch()
+                _track_thumbnail(cache_file, cache_size)
+                return cache_file.read_bytes()
         
         with Image.open(image_path) as img:
             img.thumbnail((thumbnail_size, thumbnail_size), Image.Resampling.LANCZOS)
@@ -82,7 +110,9 @@ def _generate_thumbnail_cached(image_path: str, thumbnail_size: int = DEFAULT_TH
             img.save(buffer, format='JPEG', quality=85, optimize=True)
             thumbnail_data = buffer.getvalue()
         
-        cache_file.write_bytes(thumbnail_data)
+        with _thumbnail_lock:
+            cache_file.write_bytes(thumbnail_data)
+            _track_thumbnail(cache_file, cache_size)
         return thumbnail_data
     except Exception as e:
         logger.error(f"[CollectImage] 生成缩略图失败: {image_path}, {e}")
@@ -128,6 +158,7 @@ class WebServer:
         self._log_handler: Optional[logging.Handler] = None
         self._log_lock = threading.Lock()
         
+        self._import_task = None
         self._import_state = {
             "running": False,
             "total": 0,
@@ -188,6 +219,7 @@ class WebServer:
 
         self.app.router.add_get("/api/images", self.handle_list_images)
         self.app.router.add_get("/api/images/search", self.handle_search_images)
+        self.app.router.add_delete("/api/images/batch", self.handle_batch_delete_images)
         self.app.router.add_get("/api/images/{image_id}", self.handle_get_image)
         self.app.router.add_put("/api/images/{image_id}", self.handle_update_image)
         self.app.router.add_delete("/api/images/{image_id}", self.handle_delete_image)
@@ -195,6 +227,13 @@ class WebServer:
         self.app.router.add_post("/api/images/{image_id}/recognize_character", self.handle_recognize_character)
         self.app.router.add_put("/api/images/{image_id}/confirm", self.handle_confirm_image)
 
+        self.app.router.add_get('/api/animetrace/stats', self.handle_animetrace_stats)
+        self.app.router.add_post('/api/animetrace/reset_cooldown', self.handle_reset_cooldown)
+        self.app.router.add_get('/api/aliases/resolve', self.handle_resolve_alias)
+        self.app.router.add_get('/api/aliases/sync/status', self.handle_sync_status)
+        self.app.router.add_post('/api/aliases/sync/check', self.handle_sync_check)
+        self.app.router.add_post('/api/aliases/sync/start', self.handle_sync_start)
+        self.app.router.add_post('/api/aliases/sync/stop', self.handle_sync_stop)
         self.app.router.add_get("/api/aliases", self.handle_list_aliases)
         self.app.router.add_post("/api/aliases", self.handle_add_alias)
         self.app.router.add_delete("/api/aliases/{alias_id}", self.handle_delete_alias)
@@ -217,7 +256,6 @@ class WebServer:
         self.app.router.add_post("/api/images/upload", self.handle_upload_image)
 
         # 批量操作
-        self.app.router.add_delete("/api/images/batch", self.handle_batch_delete_images)
         self.app.router.add_put("/api/images/batch/confirm", self.handle_batch_confirm_images)
 
         self.app.router.add_get("/", self.handle_index)
@@ -452,81 +490,36 @@ class WebServer:
         return max(1, min(int(limit), max_limit)), max(0, int(offset))
 
     async def handle_list_images(self, request: web.Request) -> web.Response:
-        tag = request.query.get("tag")
-        character = request.query.get("character")
-        description = request.query.get("description")
-        group_id = request.query.get("group_id")
-        confirmed = request.query.get("confirmed")
-        max_limit = getattr(self.plugin.config, 'max_api_images', 50)
-        limit = self._safe_int(request.query.get("limit"), max_limit)
-        offset = self._safe_int(request.query.get("offset"), 0)
-        
-        limit, offset = self._bounded_pagination(limit, offset, max_limit)
-        
-        confirmed_val = None
-        if confirmed not in (None, ""):
-            try:
-                confirmed_val = int(confirmed)
-            except (ValueError, TypeError):
-                confirmed_val = None
-
-        images = self.plugin.db.search_images(
-            tag=tag,
-            character=character,
-            description=description,
-            group_id=group_id,
-            confirmed=confirmed_val,
-            limit=limit,
-            offset=offset,
-            random=False,
-        )
-        total = self.plugin.db.count_images(
-            tag=tag,
-            character=character,
-            description=description,
-            group_id=group_id,
-            confirmed=confirmed_val
-        )
-        
-        for img in images:
-            if img.get("tags"):
-                try:
-                    img["tags"] = json.loads(img["tags"])
-                except (json.JSONDecodeError, ValueError):
-                    pass
-        return self._ok({"images": images, "total": total})
+        return await self._image_page(request)
 
     async def handle_search_images(self, request: web.Request) -> web.Response:
-        keyword = request.query.get("keyword", "")
-        max_limit = getattr(self.plugin.config, 'max_api_images', 50)
-        limit = self._safe_int(request.query.get("limit"), max_limit)
-        offset = self._safe_int(request.query.get("offset"), 0)
-        confirmed = request.query.get("confirmed")
-
+        keyword = request.query.get('keyword', request.query.get('q', '')).strip()
         if not keyword:
-            return self._err("关键词不能为空")
+            return self._err('关键词不能为空', 400)
+        return await self._image_page(request, keyword)
 
-        limit, offset = self._bounded_pagination(limit, offset, max_limit)
-
-        confirmed_val = None
-        if confirmed not in (None, ""):
-            try:
-                confirmed_val = int(confirmed)
-            except (ValueError, TypeError):
-                confirmed_val = None
-
-        images, total = self.plugin.db.search_with_alias(
-            keyword=keyword, limit=limit, offset=offset, confirmed=confirmed_val
-        )
-
-        for img in images:
-            if img.get("tags"):
+    async def _image_page(self, request, keyword=''):
+        query = request.query
+        maximum = self.plugin.config.get('max_api_images', 50)
+        limit, offset = self._bounded_pagination(self._safe_int(query.get('limit'), maximum),
+                                                 self._safe_int(query.get('offset')), maximum)
+        images, total = await asyncio.to_thread(
+            self.plugin.db.image_page, keyword=keyword, tag=query.get('tag'), work=query.get('work'),
+            character=query.get('character'), description=query.get('description'), group_id=query.get('group_id'),
+            confirmed=self._safe_int(query.get('confirmed'), None), limit=limit, offset=offset,
+            sort=query.get('sort', 'relevance' if keyword else 'newest'), ai_detect=query.get('ai_detect'),
+            unrecognized=query.get('unrecognized') in ('1', 'true'))
+        for image in images:
+            if image.get('tags'):
                 try:
-                    img["tags"] = json.loads(img["tags"])
-                except (json.JSONDecodeError, ValueError):
+                    image['tags'] = json.loads(image['tags'])
+                except ValueError:
                     pass
-
-        return self._ok({"images": images, "total": total, "keyword": keyword})
+        result = dict(images=images, total=total)
+        if keyword:
+            entities = await asyncio.to_thread(self.plugin.db.matched_entities, keyword)
+            result.update(keyword=keyword, matched_entities=entities)
+        return self._ok(result)
 
     async def handle_get_image(self, request: web.Request) -> web.Response:
         image_id = int(request.match_info["image_id"])
@@ -667,14 +660,13 @@ class WebServer:
             result = await self.plugin.reanalyze_image(image_url)
             if result.get("filter_result") == "错误":
                 return self._err(f"重新分析失败: {result.get('reason', '')}")
-            # VLM 返回的是纯文本角色名，需转为与入库一致的 JSON 数组；未识别则保留原角色
-            character = self.plugin._extract_vlm_character(result.get("character"))
-            self.plugin.db.update_image(
+            if not self.plugin.db.update_image(
                 image_id=image_id,
                 tags=result.get("tags"),
-                character=None if character == "[]" else character,
-                description=result.get("description") or None,
-            )
+                character=None,
+                description=result.get('description') or None,
+            ):
+                return self._err('分析结果写入失败')
             return self._ok({"result": result})
         except Exception as e:
             return self._err(f"重新分析失败: {e}")
@@ -691,12 +683,14 @@ class WebServer:
 
         try:
             result = await self.plugin.identify_characters(image_path)
-            character = result["character"]
-            if character == "[]":
-                return self._ok({"character": character, "source": "none", "message": "未识别到角色，保留原有数据"})
-            if not self.plugin.db.update_character(image_id, character):
-                return self._err("角色写入数据库失败")
-            return self._ok({"character": character, "source": result["source"]})
+            if result['character'] == '[]' or result['source'] in ('rate_limited', 'cooldown', 'none'):
+                reason = {'rate_limited': 'AnimeTrace 已限流', 'cooldown': 'AnimeTrace 冷却中'}
+                message = reason.get(result['source'], '未识别到角色') + '，保留原有数据'
+                return self._ok(result, message=message)
+            if not self.plugin.db.update_image(image_id, character=result['character'],
+                                               confirmed=result['confirmed'], ai_detect=result['ai_detect']):
+                return self._err('角色写入数据库失败')
+            return self._ok(result, message='角色识别完成')
         except Exception as e:
             logger.error(f"[CollectImage WebUI] 角色识别失败: {e}")
             return self._err(f"角色识别失败: {e}")
@@ -833,10 +827,52 @@ class WebServer:
             days = self._safe_int(request.query.get("days"), 365)
             if days not in [7, 15, 30, 90, 180, 365]:
                 days = max(7, min(days, 365))
-            stats = self.plugin.db.get_stats(days)
+            stats = await asyncio.to_thread(self.plugin.db.get_stats, days)
+            stats['animetrace'] = self.plugin.get_animetrace_stats()
             return self._ok(stats)
         except Exception as e:
             return self._err(str(e))
+
+    async def handle_animetrace_stats(self, request):
+        return self._ok(self.plugin.get_animetrace_stats())
+
+    @staticmethod
+    async def _optional_flag(request, key):
+        try:
+            body = await request.json() if getattr(request, 'can_read_body', True) else {}
+        except ValueError:
+            raise web.HTTPBadRequest(text='JSON 格式错误')
+        if not isinstance(body, dict) or not isinstance(body.get(key, False), bool):
+            raise web.HTTPBadRequest(text=f'{key} 必须为布尔值')
+        return body.get(key, False)
+
+    async def handle_reset_cooldown(self, request):
+        reset = await self._optional_flag(request, 'reset_counters')
+        stats = self.plugin.reset_animetrace_cooldown(reset)
+        return self._ok(stats, message='已解除冷却并清零统计' if reset else '已解除冷却')
+
+    async def handle_resolve_alias(self, request):
+        name = request.query.get('q', '').strip()
+        if not name:
+            return self._err('名称不能为空', 400)
+        return self._ok(await asyncio.to_thread(self.plugin.db.resolve_alias, name))
+
+    async def handle_sync_status(self, request):
+        return self._ok(await self.plugin.bangumi_sync.status())
+
+    async def handle_sync_check(self, request):
+        sync = self.plugin.bangumi_sync
+        if not sync.running:
+            await asyncio.gather(asyncio.shield(sync.start(check_only=True)), return_exceptions=True)
+        return await self.handle_sync_status(request)
+
+    async def handle_sync_start(self, request):
+        self.plugin.bangumi_sync.start(force=await self._optional_flag(request, 'force'))
+        return await self.handle_sync_status(request)
+
+    async def handle_sync_stop(self, request):
+        await self.plugin.bangumi_sync.stop()
+        return await self.handle_sync_status(request)
 
     async def handle_health_check(self, request: web.Request) -> web.Response:
         return self._ok({"status": "ok"})
@@ -916,7 +952,7 @@ class WebServer:
                 image_path = None
                 return self._err("图片已存在（重复上传）")
 
-            phash = self.plugin._calculate_phash(image_path)
+            phash = await asyncio.to_thread(self.plugin._calculate_phash, image_path)
             if phash and self.plugin._phash_dedup_enabled():
                 similar = self.plugin.db.find_similar_phash(
                     phash, threshold=self.plugin._get_phash_threshold()
@@ -943,12 +979,17 @@ class WebServer:
             except OSError as e:
                 logger.warning(f"[CollectImage] 清理上传临时文件失败: {e}")
             
-            # Step 5: 一次 LLM 分析同时提取角色、标签、描述和 AI 图判断
-            analysis = await self.plugin.analyze_image(image_path, None)
-            ai_detect = "true" if analysis.get("ai_detect") else "false"
-            character = analysis.get("character", "[]")
-            person_count = len(json.loads(character)) if character else 0
-            confirmed = 1 if person_count > 0 else 0
+            analysis = {}
+            if self.plugin.config.get('enable_llm_content', True):
+                try:
+                    if await self.plugin._get_provider_id():
+                        analysis = await self.plugin.analyze_image(image_path, None)
+                except Exception as exc:
+                    logger.warning(f'[CollectImage] 上传图片内容分析失败 {exc}')
+            identified = await self.plugin.identify_characters(image_path)
+            character = identified['character']
+            ai_detect = identified['ai_detect']
+            confirmed = identified['confirmed']
             
             # Step 6: 入库 - 保存到数据库
             image_data = {
@@ -971,6 +1012,7 @@ class WebServer:
                 os.remove(image_path)
                 return self._err("保存到数据库失败")
             
+            image_path = None  # 文件已归数据库记录所有
             image_id = self.plugin.db.get_image_by_hash(file_hash).get('id')
             return self._ok({
                 "message": "图片导入成功",
@@ -978,6 +1020,10 @@ class WebServer:
                 "file_name": image_filename
             })
                 
+        except asyncio.CancelledError:
+            if image_path:
+                Path(image_path).unlink(missing_ok=True)
+            raise
         except ValueError as e:
             if image_path and os.path.exists(image_path):
                 os.remove(image_path)
@@ -1008,7 +1054,9 @@ class WebServer:
                 "jpeg_quality": (1, 100),
                 "duplicate_reply_probability": (0, 100),
                 "anime_trace_delay": (1, 600),
-                "anime_trace_max_retries": (0, 5),
+                'anime_trace_max_retries': (0, 8),
+                'phash_threshold': (0, 128),
+                'bangumi_sync_interval_hours': (1, 87600),
                 "anime_trace_cooldown": (0, 86400),
                 "anime_trace_timeout": (5, 300),
             }
@@ -1029,6 +1077,10 @@ class WebServer:
         else:
             raise ValueError(f"不支持的配置类型: {value_type}")
 
+        if key == 'bangumi_archive_meta_url':
+            parsed = urlparse(value)
+            if parsed.scheme not in ('http', 'https') or not parsed.hostname or parsed.username:
+                raise ValueError('归档元数据地址必须为 HTTP 或 HTTPS URL')
         if key == "webui_password" and (len(value) < 8 or value == "admin123"):
             raise ValueError("WebUI 密码至少需要8位且不能使用默认密码")
         return value
@@ -1145,21 +1197,21 @@ class WebServer:
             size = request.query.get("size", "original")
             
             if size == "thumb":
-                logger.info(f"[CollectImage] 请求缩略图: {file_path}")
-                thumbnail_size = getattr(self.plugin.config, 'thumbnail_size', DEFAULT_THUMBNAIL_SIZE)
-                loop = asyncio.get_event_loop()
-                thumbnail_data = await loop.run_in_executor(
-                    self._executor,
-                    _generate_thumbnail_cached,
-                    str(file_path),
-                    thumbnail_size
-                )
+                thumbnail_size = self.plugin.config.get('thumbnail_size', DEFAULT_THUMBNAIL_SIZE)
+                cache_size = self.plugin.config.get('thumbnail_cache_size', DEFAULT_THUMBNAIL_CACHE_SIZE)
+                etag = '"' + _thumbnail_key(str(file_path), thumbnail_size) + '"'
+                headers = {'Cache-Control': 'private, max-age=86400', 'ETag': etag}
+                matches = request.headers.get('If-None-Match', '').split(',')
+                if any(item.strip().removeprefix('W/') in ('*', etag) for item in matches):
+                    return web.Response(status=304, headers=headers)
+                thumbnail_data = await asyncio.get_running_loop().run_in_executor(
+                    self._executor, _generate_thumbnail_cached, str(file_path), thumbnail_size, cache_size)
                 
                 if thumbnail_data:
                     return web.Response(
                         body=thumbnail_data,
                         content_type="image/jpeg",
-                        headers={"Cache-Control": "public, max-age=86400"}
+                        headers=headers
                     )
                 else:
                     return web.Response(text="Failed to generate thumbnail", status=500)
@@ -1188,24 +1240,11 @@ class WebServer:
         offset = (page - 1) * page_size
         
         try:
-            if search:
-                all_aliases = self.plugin.db.search_alias(search)
-            elif alias_type:
-                all_aliases = self.plugin.db.get_aliases_by_type(alias_type)
-            else:
-                all_aliases = self.plugin.db.get_all_aliases()
-            
-            total = len(all_aliases)
-            total_pages = (total + page_size - 1) // page_size
-            paginated_aliases = all_aliases[offset:offset + page_size]
-            
-            return self._ok({
-                "aliases": paginated_aliases, 
-                "total": total,
-                "page": page,
-                "page_size": page_size,
-                "total_pages": total_pages
-            })
+            result = await asyncio.to_thread(self.plugin.db.alias_page, alias_type=alias_type,
+                                             source=request.query.get('source'), search=search,
+                                             limit=page_size, offset=offset)
+            return self._ok(result, page=page, page_size=page_size,
+                            total_pages=(result['total'] + page_size - 1) // page_size)
         except Exception as e:
             logger.error(f"[CollectImage] 获取别名列表失败: {e}")
             return self._err(str(e))
@@ -1268,62 +1307,20 @@ class WebServer:
             if not os.path.exists(aliases_path):
                 return self._err("aliases.json 文件不存在")
             
-            with open(aliases_path, 'r', encoding='utf-8') as f:
-                aliases_data = json.load(f)
-            
-            all_aliases = []
-            for alias_type, aliases_dict in aliases_data.items():
-                if alias_type in ("description", "version"):
-                    continue
-                if isinstance(aliases_dict, dict):
-                    for original_name, alias_list in aliases_dict.items():
-                        if isinstance(alias_list, list):
-                            for alias in alias_list:
-                                if alias:
-                                    all_aliases.append((alias_type, original_name, alias))
-            
-            total = len(all_aliases)
-            self._import_state = {
-                "running": True,
-                "total": total,
-                "imported": 0,
-                "stop_requested": False
-            }
-            
-            asyncio.create_task(self._run_import(all_aliases))
-            
-            return self._ok({"message": f"开始导入 {total} 个别名"})
-        except Exception as e:
-            logger.error(f"[CollectImage] 导入别名失败: {e}")
-            return self._err(str(e))
+            self._import_state = dict(running=True, total=0, imported=0, processed=0, stop_requested=False)
+            self._import_task = asyncio.create_task(self._run_import(aliases_path))
+            return self._ok(message='已开始导入别名')
+        except Exception as exc:
+            return self._err(str(exc))
 
-    async def _run_import(self, all_aliases: list):
-        """异步执行导入"""
-        imported = 0
-        batch_size = 100
-        
-        for i in range(0, len(all_aliases), batch_size):
-            if self._import_state["stop_requested"]:
-                logger.info("[CollectImage] 导入已停止")
-                break
-            
-            batch = all_aliases[i:i + batch_size]
-            for alias_type, original_name, alias in batch:
-                if self._import_state["stop_requested"]:
-                    break
-                try:
-                    if self.plugin.db.add_alias(alias_type, original_name, alias):
-                        imported += 1
-                except Exception:
-                    pass
-            
-            self._import_state["imported"] = imported
-            
-            await asyncio.sleep(0.5)
-        
-        self._import_state["running"] = False
-        self._import_state["imported"] = imported
-        logger.info(f"[CollectImage] 导入完成，共 {imported} 个别名")
+    async def _run_import(self, path):
+        try:
+            await asyncio.to_thread(self.plugin.db.import_alias_file, path, self._import_state)
+        except Exception as exc:
+            self._import_state['error'] = str(exc)
+            logger.error(f'[CollectImage] 别名导入失败 {exc}')
+        finally:
+            self._import_state['running'] = False
 
     async def handle_import_status(self, request: web.Request) -> web.Response:
         """获取导入状态"""
@@ -1334,7 +1331,8 @@ class WebServer:
             "running": self._import_state["running"],
             "total": self._import_state["total"],
             "imported": self._import_state["imported"],
-            "progress": round(self._import_state["imported"] / self._import_state["total"] * 100, 1) if self._import_state["total"] > 0 else 0
+            'error': self._import_state.get('error', ''),
+            'progress': round(100 * self._import_state.get('processed', 0) / max(1, self._import_state['total']), 1),
         })
 
     async def handle_import_stop(self, request: web.Request) -> web.Response:
@@ -1365,6 +1363,9 @@ class WebServer:
         if self.runner:
             await self.runner.cleanup()
             self.runner = None
+        if self._import_task:
+            self._import_state['stop_requested'] = True
+            await self._import_task
         was_started = self._started
         self._started = False
         # 关闭线程池执行器

@@ -6,6 +6,9 @@ import unittest
 
 from PIL import Image as PILImage, ImageDraw
 
+if not __package__:
+    import _bootstrap  # noqa: F401
+
 from astrbot.core.message.components import Image, Plain, Reply
 
 from astrbot_plugin_collectimage.database import Database
