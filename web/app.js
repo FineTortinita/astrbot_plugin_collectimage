@@ -3318,7 +3318,7 @@ let logKeyword = '';
 let logLoading = false;
 
 function detectLogLevel(line) {
-    const m = /\[(INFO|WARN|WARNING|ERRO|ERROR|CRIT|CRITICAL|DEBU|DEBUG|TRACE)\]/i.exec(line);
+    const m = /(?:\[|\|\s*)(INFO|WARN|WARNING|ERRO|ERROR|CRIT|CRITICAL|DEBU|DEBUG|TRACE)(?:\]|\s*\|)/i.exec(line);
     if (!m) return 'info';
     const t = m[1].toUpperCase();
     if (t.startsWith('WARN')) return 'warn';

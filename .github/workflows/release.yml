@@ -50,7 +50,7 @@ jobs:
       - name: Syntax check
         if: steps.version.outputs.exists == 'false'
         run: |
-          python3 -m py_compile main.py web_server.py database.py
+          python3 -m py_compile main.py web_server.py database.py cjk_normalizer.py bangumi_sync.py animetrace_stats.py
           python3 -c "import json; json.load(open('_conf_schema.json', encoding='utf-8'))"
           node --check web/app.js
 
@@ -90,8 +90,8 @@ jobs:
           set -euo pipefail
           name=astrbot_plugin_collectimage
           git archive --format=zip --prefix="$name/" -o "${name}-${VERSION}.zip" HEAD -- \
-            main.py web_server.py database.py metadata.yaml _conf_schema.json \
-            tags_library.json config.json.example README.md LICENSE web
+            main.py web_server.py database.py cjk_normalizer.py bangumi_sync.py animetrace_stats.py \
+            metadata.yaml _conf_schema.json tags_library.json config.json.example README.md LICENSE web
           unzip -l "${name}-${VERSION}.zip"
 
       - name: Create release

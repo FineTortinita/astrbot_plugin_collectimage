@@ -397,9 +397,8 @@ class WebServer:
         response.headers['Referrer-Policy'] = 'no-referrer'
         response.headers['Content-Security-Policy'] = (
             "default-src 'self'; "
-            "script-src 'self' 'unsafe-eval' https://cdn.tailwindcss.com "
-            "https://cdn.jsdelivr.net https://unpkg.com; "
-            "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+            "script-src 'self'; "
+            "style-src 'self' 'unsafe-inline'; "
             "font-src 'self' data:; "
             "img-src 'self' data: blob:; connect-src 'self'; "
             "object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
@@ -507,7 +506,7 @@ class WebServer:
             self.plugin.db.image_page, keyword=keyword, tag=query.get('tag'), work=query.get('work'),
             character=query.get('character'), description=query.get('description'), group_id=query.get('group_id'),
             confirmed=self._safe_int(query.get('confirmed'), None), limit=limit, offset=offset,
-            sort=query.get('sort', 'relevance' if keyword else 'newest'), ai_detect=query.get('ai_detect'),
+            sort=query.get('sort') or ('relevance' if keyword else 'newest'), ai_detect=query.get('ai_detect'),
             unrecognized=query.get('unrecognized') in ('1', 'true'))
         for image in images:
             if image.get('tags'):

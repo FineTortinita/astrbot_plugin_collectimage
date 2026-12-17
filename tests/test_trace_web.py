@@ -158,6 +158,8 @@ class TraceTests(unittest.IsolatedAsyncioTestCase):
         self.plugin.db.add_alias('character', '神尾観鈴', 'Misuzu')
         page = await (await client.get('/api/images/search?keyword=misuzu&ai_detect=true&sort=random')).json()
         self.assertEqual((page['total'], len(page['matched_entities'])), (1, 1))
+        self.assertEqual(page['matched_entities'][0]['type'], 'character')
+        self.assertIn('Misuzu', page['matched_entities'][0]['matched_aliases'])
         stats = await (await client.get('/api/stats')).json()
         self.assertEqual(stats['top_works'], [{'name': 'AIR', 'count': 1}])
         self.assertEqual(stats['ai_count'], 1)

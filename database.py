@@ -588,17 +588,25 @@ class Database:
         for alias_type, original, name in matches:
             keys[original] = None
             aliases = []
+            matched_aliases = []
             if expand:
-                rows = conn.execute('''SELECT alias, alias_norm FROM character_aliases
+                rows = conn.execute('''SELECT alias, alias_norm, source FROM character_aliases
                     WHERE original_norm=? AND alias_type=? ORDER BY id''', (original, alias_type))
-                for alias, norm in rows:
+                for alias, norm, source in rows:
                     keys[norm] = None
-                    aliases.append(alias)
+                    aliases.append({'alias': alias, 'source': source})
+                    matched_aliases.append(alias)
                     for key in extract_name_variants(alias, alias_type):
                         keys[key] = None
                 for key in extract_name_variants(name, alias_type):
                     keys[key] = None
-            entities.append(dict(alias_type=alias_type, original_name=name, aliases=aliases))
+            entities.append(dict(
+                type=alias_type,
+                alias_type=alias_type,
+                original_name=name,
+                aliases=aliases,
+                matched_aliases=matched_aliases,
+            ))
         return [key for key in keys if key], entities
 
     @locked
