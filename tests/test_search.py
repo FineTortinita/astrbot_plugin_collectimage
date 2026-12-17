@@ -114,6 +114,28 @@ class GalleryTests(unittest.IsolatedAsyncioTestCase):
             finally:
                 db.close()
 
+    def test_dirty_animetrace_error_records_healed_on_backfill(self):
+        with tempfile.TemporaryDirectory() as directory:
+            conn = sqlite3.connect(Path(directory) / 'collectimage.db')
+            conn.executescript('''
+                CREATE TABLE images(id INTEGER PRIMARY KEY,file_hash TEXT,file_path TEXT,file_name TEXT,
+                    group_id TEXT,sender_id TEXT,timestamp INTEGER,character TEXT,tags TEXT,
+                    description TEXT,confirmed INTEGER);
+                INSERT INTO images(id,file_hash,file_path,file_name,group_id,sender_id,timestamp,character,confirmed)
+                VALUES (1,'h1','/a','a','g','s',1,
+                    '[{"name":"メール:contact@animetrace.com URL:https://www.animetrace.com","work":"当前无法识别，如果你看到本信息请联系管理员或前往AnimeTrace官方获得更多帮助"}]',1);
+            ''')
+            conn.close()
+            db = Database(directory)
+            try:
+                img = db.get_image_by_id(1)
+                self.assertEqual(img['character'], '[]')
+                self.assertEqual(img['confirmed'], 0)
+                self.assertEqual(db.get_stats(7)['top_characters'], [])
+                self.assertEqual(db.get_stats(7)['unrecognized'], 1)
+            finally:
+                db.close()
+
     async def test_tools(self):
         self.db.add_alias('character', '豊川祥子', '祥子')
         self.db.add_alias('work', '作品', 'Title')

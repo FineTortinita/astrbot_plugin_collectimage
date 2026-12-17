@@ -119,6 +119,40 @@ class PhashDedupTests(unittest.TestCase):
             finally:
                 db.close()
 
+    def test_mih_duplicate_groups_exactness_and_scale(self):
+        import random
+        import time
+        rng = random.Random(42)
+        with tempfile.TemporaryDirectory() as d:
+            db = Database(d)
+            try:
+                base64 = rng.getrandbits(64)
+                base256 = rng.getrandbits(256)
+                # Flip exactly 8 bits in d64 and 24 bits in d256 (boundary case!)
+                near64 = base64 ^ sum(1 << (i * 7) for i in range(8))
+                near256 = base256 ^ sum(1 << (i * 10) for i in range(24))
+                rows = [
+                    ("near_a", f"{base64:016x}{base256:064x}"),
+                    ("near_b", f"{near64:016x}{near256:064x}"),
+                ]
+                for i in range(5000):
+                    rows.append((f"r_{i}", f"{rng.getrandbits(64):016x}{rng.getrandbits(256):064x}"))
+                conn = db._get_connection()
+                with conn:
+                    conn.executemany(
+                        "INSERT INTO images(file_hash,file_path,file_name,group_id,sender_id,timestamp,phash) "
+                        "VALUES (?,'/p','p','g','s',1,?)",
+                        rows,
+                    )
+                t0 = time.perf_counter()
+                groups = db.find_duplicate_groups(threshold=24, d64_threshold=8)
+                elapsed = time.perf_counter() - t0
+                self.assertLess(elapsed, 1.0)
+                matched_pair = any({r["id"] for r in g} >= {1, 2} for g in groups)
+                self.assertTrue(matched_pair)
+            finally:
+                db.close()
+
 
 if __name__ == "__main__":
     unittest.main()

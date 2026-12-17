@@ -726,12 +726,12 @@ class WebServer:
             
             # 1. 清理数据库中有记录但文件不存在
             if cleanup_type in ("db", "all"):
-                db_cleaned = self.plugin.db.cleanup_missing_files()
+                db_cleaned = await asyncio.to_thread(self.plugin.db.cleanup_missing_files)
                 results["db_cleaned"] = db_cleaned
             
             # 2. 清理文件存在但无数据库记录
             if cleanup_type in ("files", "all"):
-                files_cleaned = self.plugin.db.cleanup_orphaned_files(self.plugin.images_dir)
+                files_cleaned = await asyncio.to_thread(self.plugin.db.cleanup_orphaned_files, self.plugin.images_dir)
                 results["files_cleaned"] = files_cleaned
             
             total = results.get("db_cleaned", 0) + results.get("files_cleaned", 0)
@@ -767,7 +767,7 @@ class WebServer:
         threshold = max(0, min(128, threshold))
 
         try:
-            groups = self.plugin.db.find_duplicate_groups(threshold=threshold)
+            groups = await asyncio.to_thread(self.plugin.db.find_duplicate_groups, threshold)
             total_groups = len(groups)
             removable = sum(len(g) - 1 for g in groups)
 
