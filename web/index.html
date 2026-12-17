@@ -3,617 +3,705 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>图片收集管理器</title>
-    <link rel="stylesheet" href="/web/software.css?v=20261118-sticky">
+    <meta name="color-scheme" content="light dark">
+    <title>图片收集管理器 · CollectImage</title>
+    <link rel="stylesheet" href="/web/software.css?v=20261217-ux">
 </head>
 <body>
     <div id="toast-stack" aria-live="polite"></div>
     <div id="app">
-        <!-- 登录页 (Retro Password Dialog Window) -->
-        <div id="login-page" class="min-h-screen flex items-center justify-center p-4" style="min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px;">
-            <div class="retro-window" style="width: 100%; max-width: 460px;">
-                <div class="retro-titlebar">
-                    <div class="retro-titlebar-left">
-                        <span class="retro-ornament-box" aria-hidden="true"></span>
-                        <span>图片收集管理器 · 登录</span>
+        <!-- ============================== 登录页 ============================== -->
+        <div id="login-page" class="login-page">
+            <div class="login-card">
+                <div class="login-head">
+                    <div class="brand">
+                        <span class="brand-mark" aria-hidden="true">CI</span>
+                        <div class="brand-text">
+                            <strong>CollectImage</strong>
+                            <span>图片收集管理器</span>
+                        </div>
                     </div>
-                    <button type="button" class="retro-key theme-toggle-btn" aria-label="切换亮色或暗色模式">◐ 暗色模式</button>
+                    <button type="button" class="btn btn-ghost btn-sm theme-toggle-btn" aria-label="切换亮色或暗色模式">◐ 暗色</button>
                 </div>
-                <div class="retro-window-yellow" style="border: 1px solid var(--dp-color-ink); padding: 14px; margin-bottom: 8px;">
-                    <div style="font-family: var(--dp-typography-mono); font-size: 12px; font-weight: 700; margin-bottom: 4px;">
-                        <span class="retro-ticker-arrow" aria-hidden="true">&gt;&gt;</span> ASTRBOT PLUGIN WEBUI
-                    </div>
-                    <h1 class="display-hero-title" style="font-size: 42px;">COLLECTIMAGE</h1>
-                    <p style="font-size: 14px; font-weight: 700; margin-top: 6px;">图片收集管理器 · 色指定与原画检片台</p>
-                </div>
-                <div class="retro-well" style="padding: 14px;">
-                    <form id="login-form" style="display: flex; flex-direction: column; gap: 12px;">
-                        <label for="password" style="font-family: var(--dp-typography-mono); font-size: 12px; font-weight: 700;">
-                            管理密码
-                        </label>
-                        <input type="password" id="password" class="retro-input" style="width: 100%;" placeholder="请输入 WebUI 管理密码" required>
-                        <button type="submit" class="retro-key retro-key-primary" style="width: 100%; padding: 8px 14px; font-size: 15px;">
-                            <span class="retro-ticker-arrow" aria-hidden="true">-&gt;</span> 登录
-                        </button>
-                    </form>
-                    <p id="login-error" class="hidden" style="margin-top: 10px; background: var(--dp-color-emphasis); color: var(--dp-color-ink); border: 1px solid var(--dp-color-ink); padding: 6px 8px; font-family: var(--dp-typography-mono); font-size: 12px; font-weight: 700;"></p>
-                </div>
+                <p class="login-sub">AstrBot 插件 WebUI · 群聊二次元插画收集、角色识别与别名归档工作台</p>
+                <form id="login-form" class="login-form">
+                    <label for="password" class="field-label">管理密码</label>
+                    <input type="password" id="password" class="input" placeholder="请输入 WebUI 管理密码" autocomplete="current-password" required>
+                    <button type="submit" class="btn btn-primary btn-block">登录</button>
+                </form>
+                <p id="login-error" class="form-error hidden" role="alert"></p>
             </div>
         </div>
 
-        <!-- 主页面 (12-Column Offset Retro Desktop + Cel-Check Inspection Desk) -->
+        <!-- ============================== 主页面 ============================== -->
         <div id="main-page" class="hidden">
-            <div class="desktop-shell">
-                <!-- Window 1: Broad Yellow Launch Window (Cols 1-8) -->
-                <header class="retro-window win-launch">
-                    <div class="retro-titlebar">
-                        <div class="retro-titlebar-left">
-                            <span class="retro-ornament-box" aria-hidden="true"></span>
-                            <span>图片收集管理器 · 审片工作台</span>
-                        </div>
-                        <div style="display: flex; align-items: center; gap: 8px;">
-                            <span style="font-family: var(--dp-typography-mono); font-size: 11px;">X-SHEET</span>
-                            <button id="theme-toggle-btn" class="retro-key theme-toggle-btn" type="button" aria-label="切换亮色或暗色模式">◐ 暗色模式</button>
-                            <button id="logout-btn" class="retro-key" style="padding: 1px 8px; font-size: 11px;" aria-label="退出登录">退出登录</button>
+            <div class="app-shell">
+                <!-- 顶栏：品牌 + 馆藏指标 + AnimeTrace 状态中枢 -->
+                <header class="topbar">
+                    <div class="brand">
+                        <span class="brand-mark" aria-hidden="true">CI</span>
+                        <div class="brand-text">
+                            <strong>CollectImage</strong>
+                            <span>审片 · 识别 · 归档工作台</span>
                         </div>
                     </div>
-                    <div class="launch-body">
-                        <div class="launch-sub-cluster">
-                            <span class="launch-sub-tag"><span class="retro-ticker-arrow" aria-hidden="true">&gt;&gt;</span> CEL-CHECK INSPECTION DESK // 色指定・审片校对台</span>
-                            <h1 class="display-hero-title">COLLECTIMAGE</h1>
-                            <p style="font-size: 14px; font-weight: 700;">群聊二次元插画自动化收集 · 角色×作品别名归档工作台</p>
-                        </div>
-                        <div style="display: flex; flex-direction: column; gap: 6px; align-items: flex-end;">
-                            <div style="background: var(--dp-color-bevel-light); border: 2px solid var(--dp-color-ink); padding: 6px 10px; font-family: var(--dp-typography-mono); font-size: 12px; font-weight: 700;">
-                                快捷键：空格确认当前图片
+
+                    <section class="hdr-metrics" aria-label="馆藏核心指标">
+                        <button type="button" class="hdr-metric" data-jump-filter="all" title="查看全部图片">
+                            <span class="hdr-metric-label">全部</span>
+                            <strong id="hdr-total">—</strong>
+                        </button>
+                        <button type="button" class="hdr-metric" data-jump-filter="confirmed" title="查看已确认图片">
+                            <span class="hdr-metric-label">已确认</span>
+                            <strong id="hdr-confirmed" class="tone-accent">—</strong>
+                        </button>
+                        <button type="button" class="hdr-metric" data-jump-filter="unconfirmed" title="查看待校对图片">
+                            <span class="hdr-metric-label">待校对</span>
+                            <strong id="hdr-unconfirmed" class="tone-warn">—</strong>
+                        </button>
+                        <button type="button" class="hdr-metric" data-jump-filter="unrecognized" title="查看待识别角色图片">
+                            <span class="hdr-metric-label">待识别角色</span>
+                            <strong id="hdr-unrecognized" class="tone-bad">—</strong>
+                        </button>
+                        <div class="hdr-progress" title="归档进度">
+                            <div class="hdr-progress-track" aria-hidden="true">
+                                <span id="hdr-progress-confirmed" class="hdr-progress-seg seg-confirmed"></span>
+                                <span id="hdr-progress-pending" class="hdr-progress-seg seg-pending"></span>
                             </div>
-                            <div style="display: flex; gap: 6px;">
-                                <button id="import-btn" class="retro-key retro-key-primary" type="button">导入图片</button>
-                            </div>
+                            <span id="hdr-progress-label" class="hdr-progress-label">归档率 —</span>
                         </div>
+                    </section>
+
+                    <div class="hdr-actions">
+                        <div class="at-pill-wrap">
+                            <button type="button" id="at-pill" class="at-pill" data-status="unknown" title="AnimeTrace 识别服务状态，点击查看限流监控">
+                                <span id="at-pill-dot" class="at-dot" aria-hidden="true"></span>
+                                <span class="at-pill-text">
+                                    <span id="at-pill-label" class="at-pill-label">AnimeTrace</span>
+                                    <span id="at-pill-detail" class="at-pill-detail">状态读取中…</span>
+                                </span>
+                            </button>
+                            <button type="button" id="at-pill-reset" class="btn btn-xs btn-danger-soft hidden" title="一键解除熔断冷却">解除</button>
+                        </div>
+                        <button id="import-btn" class="btn btn-primary btn-sm" type="button">＋ 导入图片</button>
+                        <button id="shortcuts-btn" class="btn btn-ghost btn-sm btn-icon" type="button" title="键盘快捷键 (?)" aria-label="查看键盘快捷键">⌨</button>
+                        <button id="theme-toggle-btn" class="btn btn-ghost btn-sm theme-toggle-btn" type="button" aria-label="切换亮色或暗色模式">◐ 暗色</button>
+                        <button id="logout-btn" class="btn btn-ghost btn-sm" type="button">退出</button>
                     </div>
                 </header>
 
-                <!-- Window 2: Compact Monitor-Like Facts Panel (Cols 9-12) -->
-                <section class="retro-window win-monitor" aria-label="馆藏与校对进度监视器">
-                    <div class="retro-titlebar retro-titlebar-accent">
-                        <div class="retro-titlebar-left">
-                            <span class="retro-ornament-box" aria-hidden="true"></span>
-                            <span>馆藏概览</span>
-                        </div>
-                        <span id="image-count" style="font-family: var(--dp-typography-mono); font-size: 11px;">共 0 张图片</span>
+                <!-- 顶层导航：5 大工作域 -->
+                <nav class="main-nav" aria-label="主工作域">
+                    <div class="main-nav-inner" role="tablist">
+                        <button class="nav-tab active" data-tab="images" type="button" role="tab" aria-selected="true">
+                            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></svg>
+                            <span>图片管理</span>
+                            <span id="nav-badge-images" class="nav-badge">0</span>
+                        </button>
+                        <button class="nav-tab" data-tab="stats" type="button" role="tab" aria-selected="false">
+                            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 16v-5M12 16V8M17 16V6"/></svg>
+                            <span>数据统计与限流</span>
+                            <span id="nav-badge-stats" class="nav-dot hidden" title="AnimeTrace 异常"></span>
+                        </button>
+                        <button class="nav-tab" data-tab="aliases" type="button" role="tab" aria-selected="false">
+                            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+                            <span>别名与归档</span>
+                            <span id="nav-badge-aliases" class="nav-dot hidden" title="归档同步中或有更新"></span>
+                        </button>
+                        <button class="nav-tab" data-tab="config" type="button" role="tab" aria-selected="false">
+                            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>
+                            <span>插件配置</span>
+                            <span id="nav-badge-config" class="nav-dot nav-dot-warn hidden" title="有未保存的配置修改"></span>
+                        </button>
+                        <button class="nav-tab" data-tab="logs" type="button" role="tab" aria-selected="false">
+                            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 17 6-6-6-6"/><path d="M12 19h8"/></svg>
+                            <span>实时日志</span>
+                        </button>
                     </div>
-                    <div class="monitor-screen retro-well-dark">
-                        <div class="monitor-row">
-                            <span>全部图片</span>
-                            <strong aria-live="polite" id="monitor-total">—</strong>
-                        </div>
-                        <div class="monitor-row">
-                            <span>已确认</span>
-                            <strong id="monitor-confirmed" class="monitor-num-accent">—</strong>
-                        </div>
-                        <div class="monitor-row">
-                            <span>待校对</span>
-                            <strong id="monitor-unconfirmed">—</strong>
-                        </div>
-                        <div class="segmented-meter" id="monitor-segmented-bar" title="已归档 / 待校对分段进度">
-                            <span class="seg-block"></span>
-                            <span class="seg-block"></span>
-                            <span class="seg-block"></span>
-                            <span class="seg-block"></span>
-                            <span class="seg-block"></span>
-                            <span class="seg-block"></span>
-                            <span class="seg-block"></span>
-                            <span class="seg-block"></span>
-                            <span class="seg-block"></span>
-                            <span class="seg-block"></span>
-                            <span class="seg-block"></span>
-                            <span class="seg-block"></span>
-                        </div>
-                    </div>
-                </section>
-
-                <!-- Window 3: Bright Pink Strip Spanning Beneath (Cols 1-12) -->
-                <nav class="win-pink-strip" aria-label="主工作域与检片状态切换">
-                    <div class="strip-nav-group">
-                        <span style="font-family: var(--dp-typography-mono); font-size: 12px; font-weight: 700; background: var(--dp-color-ink); color: var(--dp-color-bevel-light); padding: 4px 8px;">
-                            WORK_DOMAIN:
-                        </span>
-                        <button class="tab-btn retro-key active" data-tab="images" type="button">图片管理</button>
-                        <button class="tab-btn retro-key" data-tab="aliases" type="button">别名管理</button>
-                        <button class="tab-btn retro-key" data-tab="config" type="button">插件配置</button>
-                        <button class="tab-btn retro-key" data-tab="logs" type="button">插件日志</button>
-                    </div>
-
-                    <!-- 侧边筛选整合为紧凑律表拨片组 -->
-                    <aside id="sidebar" class="strip-filter-group" aria-label="检片确认状态筛选">
-                        <span style="font-family: var(--dp-typography-mono); font-size: 12px; font-weight: 700;">FILTER:</span>
-                        <button class="sidebar-item retro-key active" data-filter="all" type="button">全部图片</button>
-                        <button class="sidebar-item retro-key" data-filter="unconfirmed" type="button">未确认</button>
-                        <button class="sidebar-item retro-key" data-filter="confirmed" type="button">已确认</button>
-                        <button class="sidebar-item retro-key" data-filter="stats" type="button">统计</button>
-                    </aside>
                 </nav>
 
-                <!-- Window 4: Capability Workspace Window (Cols 1-12) -->
-                <main class="win-workspace">
-                    <!-- TAB 1: 图片管理 (4列检片网格 + 右侧常驻检片校对槽) -->
-                    <div id="tab-images" class="tab-content">
-                        <div class="cel-desk-layout">
-                            <!-- Left Column: Search + Batch + 4-Col Picture Windows + Pagination -->
-                            <div class="retro-window">
-                                <div class="retro-titlebar">
-                                    <div class="retro-titlebar-left">
-                                        <span class="retro-ornament-box" aria-hidden="true"></span>
-                                        <span>图片库</span>
-                                    </div>
-                                    <span id="grid-status-hint" style="font-family: var(--dp-typography-mono); font-size: 11px;">MODE: ALL_FRAMES</span>
-                                </div>
-
-                                <!-- 搜索 + 批量操作：滚动时吸顶 -->
+                <main class="workspace">
+                    <!-- ======================= TAB 1：图片管理 ======================= -->
+                    <section id="tab-images" class="tab-content" role="tabpanel" aria-label="图片管理">
+                        <div class="desk-layout">
+                            <div class="desk-main">
                                 <div class="image-toolbar-sticky">
-                                <!-- 搜索与快捷别名栏 -->
-                                <div class="toolbar-well">
-                                    <div class="search-bar-group">
-                                        <label for="search-keyword" style="font-family: var(--dp-typography-mono); font-size: 12px; font-weight: 700;">QUERY:</label>
-                                        <input type="text" id="search-keyword" class="retro-input" style="flex: 1;" placeholder="搜索角色、作品或标签">
-                                        <button id="search-btn" class="retro-key retro-key-yellow" type="button">
-                                            <span class="retro-ticker-arrow" aria-hidden="true">&gt;</span> 搜索
+                                    <div class="toolbar-row">
+                                        <div class="search-box">
+                                            <svg class="ico search-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+                                            <input type="search" id="search-keyword" class="input" placeholder="搜索角色、作品、标签或描述（支持 Bangumi 别名 / 简繁 / 空格）" aria-label="搜索图片" autocomplete="off">
+                                            <button type="button" id="search-clear-btn" class="search-clear hidden" aria-label="清空搜索">×</button>
+                                        </div>
+                                        <button id="search-btn" class="btn btn-primary" type="button">搜索</button>
+                                        <button id="batch-mode-btn" class="btn" type="button" aria-pressed="false" title="进入后单击卡片即可选中，Esc 退出">☐ 批量选择</button>
+                                    </div>
+                                    <div class="toolbar-row toolbar-row-filters">
+                                        <div class="seg filter-seg" role="group" aria-label="状态筛选">
+                                            <button type="button" class="seg-btn active" data-filter="all">全部 <span class="seg-count" data-count-for="all"></span></button>
+                                            <button type="button" class="seg-btn" data-filter="unconfirmed">待校对 <span class="seg-count" data-count-for="unconfirmed"></span></button>
+                                            <button type="button" class="seg-btn" data-filter="confirmed">已确认 <span class="seg-count" data-count-for="confirmed"></span></button>
+                                            <button type="button" class="seg-btn" data-filter="unrecognized">待识别角色 <span class="seg-count" data-count-for="unrecognized"></span></button>
+                                        </div>
+                                        <button type="button" id="ai-filter-chip" class="filter-chip" aria-pressed="false" title="仅显示疑似 AI 生成的图片">
+                                            <span class="chip-check" aria-hidden="true">✓</span> 疑似 AI 图 <span class="seg-count" data-count-for="ai"></span>
                                         </button>
-                                        <button id="batch-mode-btn" class="retro-key" type="button" aria-pressed="false" title="进入后单击卡片即可选中，Esc 退出">☐ 批量选择</button>
+                                        <label class="sort-box">
+                                            <span class="sr-only">排序方式</span>
+                                            <select id="sort-select" class="input input-sm" aria-label="排序方式">
+                                                <option value="default">默认排序（列表按最新 · 搜索按相关度）</option>
+                                                <option value="newest">最新收录</option>
+                                                <option value="oldest">最早收录</option>
+                                                <option value="random">随机抽样</option>
+                                            </select>
+                                        </label>
+                                        <span id="result-summary" class="result-summary" aria-live="polite"></span>
                                     </div>
-                                    <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                                        <button type="button" class="retro-key quick-query-btn" data-q="辻倉朱比華" style="font-size: 11px; padding: 4px 8px;">辻倉朱比華⇄anemoi</button>
-                                        <button type="button" class="retro-key quick-query-btn" data-q="Summer Pockets" style="font-size: 11px; padding: 4px 8px;">Summer Pockets</button>
-                                        <button type="button" class="retro-key quick-query-btn" data-q="" style="font-size: 11px; padding: 4px 8px;">重置</button>
+                                    <div id="alias-match-banner" class="match-banner hidden" role="status"></div>
+                                    <div id="batch-operations" class="batch-bar hidden">
+                                        <strong id="selected-count">已选择 0 张图片</strong>
+                                        <span class="muted">单击卡片选中 / 取消，Esc 退出</span>
+                                        <div class="batch-bar-actions">
+                                            <button id="select-all-btn" class="btn btn-sm" type="button">全选已加载</button>
+                                            <button id="batch-clear-btn" class="btn btn-sm" type="button">清空选择</button>
+                                        </div>
                                     </div>
                                 </div>
 
-                                <!-- 批量操作栏 -->
-                                <div id="batch-operations" class="toolbar-well hidden">
-                                    <span id="selected-count" style="font-weight: 600; font-size: 14px;">已选择 0 张图片</span>
-                                    <span style="font-size: 13px; color: var(--dp-color-ink-secondary);">单击卡片选中 / 取消，Esc 退出</span>
-                                    <div style="display: flex; gap: 6px; margin-left: auto;">
-                                        <button id="select-all-btn" class="retro-key" type="button">全选已加载</button>
-                                        <button id="batch-clear-btn" class="retro-key" type="button">清空选择</button>
-                                    </div>
-                                </div>
-                                </div>
-
-                                <!-- 图片列表井 (滚动动态加载) -->
-                                <div id="grid-wrapper" class="retro-well cel-grid-well">
+                                <div id="grid-wrapper" class="grid-well">
                                     <div id="image-grid"></div>
                                     <div id="scroll-load-sentinel" class="scroll-sentinel" aria-live="polite">
-                                        <span id="scroll-load-status">向下滚动自动加载更多图片...</span>
-                                        <button id="load-more-btn" class="retro-key" type="button" style="padding: 4px 12px !important; min-height: 32px; font-size: 13px !important;">加载更多</button>
+                                        <span id="scroll-load-status">向下滚动自动加载更多图片…</span>
+                                        <button id="load-more-btn" class="btn btn-sm" type="button">加载更多</button>
                                     </div>
-                                </div>
-
-                                <!-- 翻页控制条 (隐藏保留 DOM 兼容，主交互已切换为无限滚动加载) -->
-                                <div class="toolbar-well hidden" style="margin-top: 8px; margin-bottom: 0; justify-content: center;">
-                                    <button id="first-page" class="retro-key" type="button" title="首页">|&lt; 首页</button>
-                                    <button id="prev-page" class="retro-key" type="button" title="上一页">&lt; 上一页</button>
-                                    <div style="display: flex; align-items: center; gap: 6px; font-family: var(--dp-typography-mono); font-size: 13px; font-weight: 700; padding: 0 8px;">
-                                        <span>PAGE</span>
-                                        <input type="number" id="page-input" min="1" value="1" class="retro-input" style="width: 64px; text-align: center; padding: 3px 6px;">
-                                        <span>/ <span id="total-pages">1</span></span>
-                                        <button id="go-page" class="retro-key retro-key-yellow" type="button">跳转</button>
-                                    </div>
-                                    <button id="next-page" class="retro-key" type="button" title="下一页">下一页 &gt;</button>
-                                    <button id="last-page" class="retro-key" type="button" title="尾页">尾页 &gt;|</button>
                                 </div>
                             </div>
 
-                            <!-- Right Column: Permanent Cel-Check Inspector Dock (390px) -->
-                            <aside class="retro-window inspector-window" aria-label="原画检片校对槽">
-                                <div class="retro-titlebar retro-titlebar-accent">
-                                    <div class="retro-titlebar-left">
-                                        <span class="retro-ornament-box" aria-hidden="true"></span>
-                                        <span>图片详情</span>
-                                    </div>
-                                    <span style="font-family: var(--dp-typography-mono); font-size: 11px;">双击卡片查看原图</span>
+                            <!-- 右侧常驻检片槽 -->
+                            <aside class="panel inspector" aria-label="图片详情检片槽">
+                                <div class="panel-head">
+                                    <h2 class="panel-title">图片详情</h2>
+                                    <button type="button" id="inspector-kbd-btn" class="link-btn" title="查看键盘快捷键">⌨ ← → 切换 · Space 确认 · Z 原图</button>
                                 </div>
 
-                                <!-- 批量模式面板：随选中数量扩展 -->
+                                <!-- 批量模式面板 -->
                                 <div id="batch-panel" class="hidden">
                                     <div class="batch-panel-head">
                                         <span>批量操作</span>
                                         <strong id="batch-panel-count">未选择</strong>
                                     </div>
-                                    <div id="batch-panel-empty" class="batch-panel-empty">在左侧单击图片卡片进行选择</div>
+                                    <div id="batch-panel-empty" class="empty-hint">在左侧单击图片卡片进行选择</div>
                                     <div id="batch-panel-body" class="hidden">
                                         <div id="batch-panel-stats" class="batch-panel-stats"></div>
                                         <div id="batch-thumb-strip" class="batch-thumb-strip"></div>
                                         <div class="batch-panel-actions">
-                                            <button data-batch-action="confirm" class="retro-key retro-key-teal" type="button">确认归档</button>
-                                            <button data-batch-action="unconfirm" class="retro-key" type="button">取消确认</button>
-                                            <button data-batch-action="recognize" class="retro-key" type="button">识别角色</button>
-                                            <button data-batch-action="reanalyze" class="retro-key" type="button">↻ VLM 重分析</button>
-                                            <button data-batch-action="delete" class="retro-key batch-danger" type="button">删除图片</button>
+                                            <button data-batch-action="confirm" class="btn btn-primary" type="button">确认归档</button>
+                                            <button data-batch-action="unconfirm" class="btn" type="button">取消确认</button>
+                                            <button data-batch-action="recognize" class="btn" type="button" title="仅使用 AnimeTrace API 识别角色与作品">◎ 识别角色</button>
+                                            <button data-batch-action="reanalyze" class="btn" type="button" title="重新生成标签与描述，不覆盖角色">↻ VLM 重分析</button>
+                                            <button data-batch-action="delete" class="btn btn-danger-soft batch-danger" type="button">删除图片</button>
                                         </div>
                                     </div>
                                 </div>
 
                                 <div id="inspector-single">
-                                <!-- 主操作：盖章确认归档 + 保存 + 重分析 -->
-                                <div class="inspector-actions" style="display: flex; flex-direction: column; gap: 6px;">
-                                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
-                                        <button id="confirm-btn" class="retro-key retro-key-teal" type="button" style="padding: 8px; font-size: 14px;">
-                                            确认归档
+                                    <div id="inspector-empty" class="empty-hint hidden">从左侧选择一张图片开始检片</div>
+                                    <div class="inspector-preview">
+                                        <button type="button" id="detail-thumb-btn" class="inspector-thumb" title="单击查看原图（Z）" aria-label="查看原图">
+                                            <img id="detail-image" alt="当前图片预览">
+                                            <span class="thumb-zoom-hint" aria-hidden="true">🔍 查看原图</span>
                                         </button>
-                                        <button id="unconfirm-btn" class="retro-key" type="button" style="padding: 8px; font-size: 14px;">
-                                            取消确认
-                                        </button>
+                                        <dl class="kv-list">
+                                            <div class="kv-row"><dt>编号</dt><dd id="dock-frame-id">—</dd></div>
+                                            <div class="kv-row"><dt>状态</dt><dd><span id="dock-confirm-status" class="status-tag">未选择</span></dd></div>
+                                            <div class="kv-row"><dt>尺寸</dt><dd id="detail-size">—</dd></div>
+                                            <div class="kv-row"><dt>AI 检测</dt><dd id="detail-ai">—</dd></div>
+                                            <div class="kv-row"><dt>群号</dt><dd id="detail-group">—</dd></div>
+                                            <div class="kv-row"><dt>发送者</dt><dd id="detail-sender">—</dd></div>
+                                            <div class="kv-row"><dt>收录时间</dt><dd id="detail-time">—</dd></div>
+                                            <div class="kv-row"><dt>文件</dt><dd id="detail-filename" class="ellipsis">—</dd></div>
+                                        </dl>
                                     </div>
-                                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
-                                        <button id="save-detail-btn" class="retro-key retro-key-primary" type="button">
-                                            保存角色与描述
-                                        </button>
-                                        <button id="reanalyze-btn" class="retro-key" type="button">
-                                            ↻ VLM 重分析
-                                        </button>
-                                    </div>
-                                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
-                                        <button id="recognize-btn" class="retro-key" type="button">
-                                            识别角色
-                                        </button>
-                                        <button id="delete-btn" class="retro-key" type="button">
-                                            删除图片
-                                        </button>
-                                    </div>
-                                </div>
 
-                                <!-- 选中原画缩略与元数据井 -->
-                                <div class="retro-well inspector-preview-grid">
-                                    <div class="inspector-thumb-box retro-well">
-                                        <img id="detail-image" src="" alt="当前检片原画预览">
+                                    <div class="inspector-actions">
+                                        <button id="confirm-btn" class="btn btn-primary" type="button" title="确认归档并跳到下一张待校对（Space）">✓ 确认归档</button>
+                                        <button id="unconfirm-btn" class="btn" type="button">取消确认</button>
+                                        <button id="save-detail-btn" class="btn btn-accent-soft" type="button" title="保存角色与描述（Ctrl/⌘ + S）">保存修改</button>
+                                        <button id="recognize-btn" class="btn" type="button" title="使用 AnimeTrace API 识别角色与作品（支持 429 自动退避重试）">◎ 识别角色</button>
+                                        <button id="reanalyze-btn" class="btn" type="button" title="使用视觉大模型重新生成 7 维标签与画面描述（不会覆盖角色信息）">↻ VLM 重分析</button>
+                                        <button id="delete-btn" class="btn btn-danger-soft" type="button">删除图片</button>
                                     </div>
-                                    <div class="inspector-kv-list">
-                                        <div class="inspector-kv-row">
-                                            <span>编号</span>
-                                            <strong id="dock-frame-id">#--</strong>
-                                        </div>
-                                        <div class="inspector-kv-row">
-                                            <span>文件</span>
-                                            <strong id="detail-filename" style="max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">未选择</strong>
-                                        </div>
-                                        <div class="inspector-kv-row">
-                                            <span>群号</span>
-                                            <strong id="detail-group">--</strong>
-                                        </div>
-                                        <div class="inspector-kv-row">
-                                            <span>发送者</span>
-                                            <strong id="detail-sender">--</strong>
-                                        </div>
-                                        <div class="inspector-kv-row">
-                                            <span>收录时间</span>
-                                            <strong id="detail-time">--</strong>
-                                        </div>
-                                        <div class="inspector-kv-row">
-                                            <span>状态</span>
-                                            <strong id="dock-confirm-status">待选定</strong>
-                                        </div>
-                                    </div>
-                                </div>
 
-                                <!-- 角色 × 作品 JSON 编辑器 -->
-                                <div class="inspector-section">
-                                    <div class="inspector-label">
-                                        <span>角色与作品</span>
-                                        <button type="button" id="add-character-btn" class="retro-key retro-key-yellow" style="padding: 2px 8px; font-size: 11px;">+ 添加角色</button>
+                                    <div class="inspector-section">
+                                        <div class="section-label">
+                                            <span>角色与作品</span>
+                                            <button type="button" id="add-character-btn" class="btn btn-xs">＋ 添加角色</button>
+                                        </div>
+                                        <div id="detail-quick-links" class="quick-links"></div>
+                                        <div id="character-editor">
+                                            <div class="character-list"></div>
+                                        </div>
                                     </div>
-                                    <div id="character-editor" class="retro-well" style="padding: 8px;">
-                                        <div class="character-list" style="display: flex; flex-direction: column; gap: 6px;"></div>
-                                    </div>
-                                </div>
 
-                                <!-- 一句话描述编辑 -->
-                                <div class="inspector-section">
-                                    <label for="detail-description" class="inspector-label">
-                                        <span>画面描述</span>
-                                    </label>
-                                    <textarea id="detail-description" class="retro-input" style="width:100%;min-height:72px;resize:vertical" placeholder="图片描述" rows="3"></textarea>
-                                </div>
-
-                                <!-- 7维外观特征标签 -->
-                                <div class="inspector-section">
-                                    <div class="inspector-label">
-                                        <span>标签</span>
+                                    <div class="inspector-section">
+                                        <label for="detail-description" class="section-label"><span>画面描述</span></label>
+                                        <textarea id="detail-description" class="input" placeholder="图片描述" rows="3"></textarea>
                                     </div>
-                                    <div id="detail-tags" class="retro-well" style="padding: 6px; min-height: 54px; max-height: 110px; overflow-y: auto;"></div>
-                                </div>
+
+                                    <div class="inspector-section">
+                                        <div class="section-label"><span>标签</span><span class="muted small">点击标签可检索</span></div>
+                                        <div id="detail-tags" class="tag-cloud"></div>
+                                    </div>
                                 </div>
                             </aside>
                         </div>
-                    </div>
+                    </section>
 
-                    <!-- TAB 2: 别名管理 (Retro Lexicon Window) -->
-                    <div id="tab-aliases" class="tab-content hidden">
-                        <div class="retro-window">
-                            <div class="retro-titlebar">
-                                <div class="retro-titlebar-left">
-                                    <span class="retro-ornament-box" aria-hidden="true"></span>
-                                    <span>角色与作品别名</span>
-                                </div>
-                                <span style="font-family: var(--dp-typography-mono); font-size: 11px;">中日文别名映射</span>
+                    <!-- ======================= TAB 2：数据统计与限流 ======================= -->
+                    <section id="tab-stats" class="tab-content hidden" role="tabpanel" aria-label="数据统计与限流">
+                        <div class="page-head">
+                            <div>
+                                <h2 class="page-title">数据统计与限流监控</h2>
+                                <p class="page-sub">馆藏收录趋势、AnimeTrace 识别健康度与图库维护工具</p>
                             </div>
-
-                            <div class="toolbar-well">
-                                <input type="text" id="search-alias" class="retro-input" style="flex: 1; min-width: 200px;" placeholder="搜索日文原名或中文简体别名...">
-                                <select id="alias-type-filter" class="retro-input" aria-label="别名类型筛选">
-                                    <option value="">全部类型 (ALL)</option>
-                                    <option value="character">角色 (CHARACTER)</option>
-                                    <option value="work">作品 (WORK)</option>
-                                </select>
-                                <select id="alias-page-size" class="retro-input" aria-label="每页条数">
-                                    <option value="25">25条/页</option>
-                                    <option value="50">50条/页</option>
-                                    <option value="100">100条/页</option>
-                                </select>
-                                <button id="search-alias-btn" class="retro-key retro-key-yellow" type="button">搜索别名</button>
-                                <button id="import-alias-btn" class="retro-key" type="button">导入 aliases.json</button>
-                                <button id="add-alias-btn" class="retro-key retro-key-primary" type="button">+ 添加别名</button>
-                            </div>
-
-                            <!-- 批量导入进度条 -->
-                            <div id="import-progress" class="hidden retro-window-yellow" style="border: 1px solid var(--dp-color-ink); padding: 10px; margin-bottom: 8px;">
-                                <div class="retro-well" style="height: 16px; overflow: hidden;">
-                                    <div id="progress-fill" style="height: 100%; width: 0%; background: var(--dp-color-accent);"></div>
-                                </div>
-                                <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 6px; font-family: var(--dp-typography-mono); font-size: 12px;">
-                                    <span id="progress-text">导入中...</span>
-                                    <button id="stop-import-btn" class="retro-key retro-key-pink" type="button">停止导入</button>
-                                </div>
-                            </div>
-
-                            <div id="alias-list" class="retro-well" style="padding: 10px; min-height: 420px; display: flex; flex-direction: column; gap: 6px;"></div>
-
-                            <div class="toolbar-well" style="margin-top: 8px; margin-bottom: 0; justify-content: center;">
-                                <button id="alias-prev-page" class="retro-key" type="button">&lt; 上一页</button>
-                                <span id="alias-page-info" style="font-family: var(--dp-typography-mono); font-size: 13px; font-weight: 700; padding: 0 12px;">第 1 页</span>
-                                <button id="alias-next-page" class="retro-key" type="button">下一页 &gt;</button>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- TAB 3: 统计报表 (GitHub Contributions Heatmap) -->
-                    <div id="tab-stats" class="tab-content hidden">
-                        <div class="retro-window">
-                            <div class="retro-titlebar">
-                                <div class="retro-titlebar-left">
-                                    <span class="retro-ornament-box" aria-hidden="true"></span>
-                                    <span>图片统计 · 收录贡献热力图</span>
-                                </div>
-                                <select id="stats-days" class="retro-input" style="padding: 4px 10px !important; font-size: 14px !important;" aria-label="统计天数范围">
-                                    <option value="365" selected>最近 1 年 (365 天)</option>
-                                    <option value="180">最近半年 (180 天)</option>
+                            <div class="page-actions">
+                                <select id="stats-days" class="input input-sm" aria-label="统计天数范围">
+                                    <option value="365" selected>最近 1 年</option>
+                                    <option value="180">最近半年</option>
                                     <option value="90">最近 90 天</option>
                                     <option value="30">最近 30 天</option>
                                 </select>
-                            </div>
-
-                            <div class="stats-kpi-grid" style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px;">
-                                <div class="retro-window" style="padding: 14px;">
-                                    <div style="font-size: 13px; color: var(--dp-color-ink-secondary); font-weight: 600;">总图片数</div>
-                                    <div id="stats-total" class="display-hero-title" style="font-size: 34px; margin-top: 4px;">0</div>
-                                </div>
-                                <div class="retro-window" style="padding: 14px;">
-                                    <div style="font-size: 13px; color: var(--dp-color-ink-secondary); font-weight: 600;">已确认归档</div>
-                                    <div id="stats-confirmed" class="display-hero-title" style="font-size: 34px; margin-top: 4px; color: var(--dp-color-accent);">0</div>
-                                </div>
-                                <div class="retro-window" style="padding: 14px;">
-                                    <div style="font-size: 13px; color: var(--dp-color-ink-secondary); font-weight: 600;">待确认校对</div>
-                                    <div id="stats-unconfirmed" class="display-hero-title" style="font-size: 34px; margin-top: 4px;">0</div>
-                                </div>
-                                <div class="retro-window" style="padding: 14px;">
-                                    <div style="font-size: 13px; color: var(--dp-color-ink-secondary); font-weight: 600;">今日新增收录</div>
-                                    <div id="stats-today" class="display-hero-title" style="font-size: 34px; margin-top: 4px; color: #1a7f37;">0</div>
-                                </div>
-                            </div>
-
-                            <div class="gh-contrib-card">
-                                <div class="gh-contrib-header">
-                                    <div>
-                                        <h3 id="gh-contrib-summary" style="font-size: 16px; font-weight: 600; color: var(--dp-color-ink);">
-                                            过去一年共收录 0 张插画
-                                        </h3>
-                                        <p id="gh-contrib-sub" style="font-size: 13px; color: var(--dp-color-ink-secondary); margin-top: 2px;">
-                                            悬停或点击方格可查看单日收录数量
-                                        </p>
-                                    </div>
-                                    <div class="gh-contrib-meta" id="gh-contrib-streaks"></div>
-                                </div>
-
-                                <div class="gh-heatmap-scroll">
-                                    <div id="gh-contrib-graph" class="gh-heatmap-container" role="region" aria-label="每日新增图片 GitHub 贡献热力图"></div>
-                                </div>
-
-                                <div class="gh-contrib-footer">
-                                    <span id="gh-contrib-selected-day" style="font-size: 13px; color: var(--dp-color-ink-secondary);">
-                                        移入方格查看某日收录详情
-                                    </span>
-                                    <div class="gh-legend" aria-label="热力图颜色图例">
-                                        <span>少</span>
-                                        <span class="gh-cell gh-level-0" title="0 张"></span>
-                                        <span class="gh-cell gh-level-1" title="少量收录"></span>
-                                        <span class="gh-cell gh-level-2" title="中量收录"></span>
-                                        <span class="gh-cell gh-level-3" title="较多收录"></span>
-                                        <span class="gh-cell gh-level-4" title="大量收录"></span>
-                                        <span>多</span>
-                                    </div>
-                                </div>
-                                <canvas id="stats-chart" class="hidden" aria-hidden="true"></canvas>
+                                <button id="stats-refresh-btn" class="btn btn-sm" type="button">↻ 刷新</button>
                             </div>
                         </div>
-                    </div>
 
-                    <!-- TAB 4: 插件配置 (左侧配置项 + 右侧分类目录) -->
-                    <div id="tab-config" class="tab-content hidden">
-                        <div class="retro-window">
-                            <div class="retro-titlebar">
-                                <div class="retro-titlebar-left">
-                                    <span class="retro-ornament-box" aria-hidden="true"></span>
-                                    <span>插件配置</span>
+                        <div class="kpi-grid">
+                            <div class="kpi"><span class="kpi-label">总图片数</span><strong id="stats-total" class="kpi-value">0</strong></div>
+                            <div class="kpi"><span class="kpi-label">已确认归档</span><strong id="stats-confirmed" class="kpi-value tone-accent">0</strong></div>
+                            <div class="kpi"><span class="kpi-label">待校对</span><strong id="stats-unconfirmed" class="kpi-value tone-warn">0</strong></div>
+                            <button type="button" class="kpi kpi-link" data-jump-filter="unrecognized" title="查看待识别角色图片"><span class="kpi-label">待识别角色</span><strong id="stats-unrecognized" class="kpi-value tone-bad">0</strong></button>
+                            <button type="button" class="kpi kpi-link" data-jump-ai="1" title="查看疑似 AI 图"><span class="kpi-label">疑似 AI 图</span><strong id="stats-ai" class="kpi-value">0</strong></button>
+                            <div class="kpi"><span class="kpi-label">今日新增</span><strong id="stats-today" class="kpi-value tone-ok">0</strong></div>
+                            <div class="kpi"><span class="kpi-label">别名条目</span><strong id="stats-aliases" class="kpi-value">0</strong></div>
+                        </div>
+
+                        <!-- AnimeTrace 限流与识别健康看板 -->
+                        <article id="at-panel" class="panel at-panel">
+                            <div class="panel-head">
+                                <div class="panel-head-main">
+                                    <h3 class="panel-title">AnimeTrace 限流与识别健康</h3>
+                                    <span id="at-status-badge" class="status-badge" data-status="unknown">未知</span>
                                 </div>
-                                <div style="display: flex; gap: 8px;">
-                                    <button id="reset-config-btn" class="retro-key" type="button">重置</button>
-                                    <button id="save-config-btn" class="retro-key retro-key-primary" type="button">保存配置</button>
+                                <div class="panel-actions">
+                                    <button id="at-reset-cooldown-btn" class="btn btn-sm btn-danger-soft" type="button">解除熔断冷却</button>
+                                    <button id="at-reset-counters-btn" class="btn btn-sm" type="button">重置统计</button>
+                                    <button id="at-refresh-btn" class="btn btn-sm" type="button">↻ 刷新指标</button>
+                                    <button id="at-goto-unrecognized-btn" class="btn btn-sm btn-primary" type="button">筛选待补识别图片 →</button>
                                 </div>
                             </div>
-
-                            <div class="retro-window-yellow" style="border: 1px solid var(--dp-color-rule); padding: 10px 14px; margin-bottom: 16px; font-size: 14px; color: var(--dp-color-ink-secondary);">
-                                修改后点击右上角“保存配置”，部分设置需重启插件生效。可点击右侧分类快速筛选或定位配置项。
+                            <div id="at-unavailable" class="notice notice-muted hidden">后端暂未提供 AnimeTrace 统计接口（/api/animetrace/stats），升级插件后端后即可查看限流监控。</div>
+                            <div id="at-status-banner" class="at-banner" data-status="unknown">
+                                <span id="at-status-text" class="at-banner-title">正在读取 AnimeTrace 状态…</span>
+                                <span id="at-status-sub" class="at-banner-sub"></span>
                             </div>
-
-                            <div class="config-split-layout">
-                                <!-- 左侧：当前分类下的具体配置项 -->
-                                <div id="config-form" class="config-items-pane">
-                                    <div style="padding: 24px; text-align: center; color: var(--dp-color-ink-secondary);">
-                                        正在读取配置定义 (_conf_schema.json)...
+                            <div id="at-metrics" class="metric-grid"></div>
+                            <div class="at-meta-row">
+                                <div id="at-config-line" class="at-config"></div>
+                                <div id="at-last-rl" class="at-last"></div>
+                                <div id="at-last-error" class="at-last"></div>
+                            </div>
+                            <div class="chart-card">
+                                <div class="chart-head">
+                                    <h4>近 24 小时请求与限流分布</h4>
+                                    <div class="chart-legend">
+                                        <span><i class="lg lg-ok"></i>识别成功</span>
+                                        <span><i class="lg lg-other"></i>空结果/其他</span>
+                                        <span><i class="lg lg-bad"></i>429 / 限流</span>
+                                        <span><i class="lg lg-warn lg-line"></i>退避重试</span>
                                     </div>
                                 </div>
-                                <!-- 右侧：配置分类类名导航栏 -->
-                                <aside id="config-category-nav" class="config-category-sidebar" aria-label="配置项分类导航"></aside>
+                                <div id="at-hourly-chart" class="hourly-chart" role="img" aria-label="近 24 小时 AnimeTrace 请求柱状图"></div>
+                                <div id="at-chart-tooltip" class="chart-tooltip hidden" role="tooltip"></div>
                             </div>
-                        </div>
-                    </div>
+                        </article>
 
-                    <!-- TAB 5: 插件日志 (CRT Monitor Log Stream) -->
-                    <div id="tab-logs" class="tab-content hidden">
-                        <div class="retro-window">
-                            <div class="retro-titlebar retro-titlebar-accent">
-                                <div class="retro-titlebar-left">
-                                    <span class="retro-ornament-box" aria-hidden="true"></span>
-                                    <span>插件日志</span>
+                        <!-- 收录热力图 -->
+                        <article class="panel gh-contrib-card">
+                            <div class="gh-contrib-header">
+                                <div>
+                                    <h3 id="gh-contrib-summary" class="panel-title">过去一年共收录 0 张图片</h3>
+                                    <p class="muted small">悬停或点击方格可查看单日收录数量</p>
                                 </div>
-                                <label style="display: flex; align-items: center; gap: 6px; cursor: pointer; font-family: var(--dp-typography-mono); font-size: 11px;">
-                                    <input type="checkbox" id="log-auto-scroll" checked>
-                                    <span>自动滚动</span>
-                                </label>
+                                <div class="gh-contrib-meta" id="gh-contrib-streaks"></div>
                             </div>
-                            <pre id="log-output" class="retro-well-dark" style="height: 520px; overflow-y: auto; padding: 12px; font-family: var(--dp-typography-mono); font-size: 12px; line-height: 1.55; white-space: pre-wrap;"></pre>
+                            <div class="gh-heatmap-scroll">
+                                <div id="gh-contrib-graph" class="gh-heatmap-container" role="region" aria-label="每日新增图片贡献热力图"></div>
+                            </div>
+                            <div class="gh-contrib-footer">
+                                <span id="gh-contrib-selected-day" class="muted small">移入方格查看某日收录详情</span>
+                                <div class="gh-legend" aria-label="热力图颜色图例">
+                                    <span>少</span>
+                                    <span class="gh-cell gh-level-0"></span>
+                                    <span class="gh-cell gh-level-1"></span>
+                                    <span class="gh-cell gh-level-2"></span>
+                                    <span class="gh-cell gh-level-3"></span>
+                                    <span class="gh-cell gh-level-4"></span>
+                                    <span>多</span>
+                                </div>
+                            </div>
+                        </article>
+
+                        <!-- Top 角色 / 作品 -->
+                        <div class="two-col">
+                            <article class="panel">
+                                <div class="panel-head"><h3 class="panel-title">馆藏 Top 10 角色</h3><span class="muted small">点击条目检索图片</span></div>
+                                <div id="top-characters" class="rank-list"></div>
+                            </article>
+                            <article class="panel">
+                                <div class="panel-head"><h3 class="panel-title">馆藏 Top 10 作品</h3><span class="muted small">点击条目检索图片</span></div>
+                                <div id="top-works" class="rank-list"></div>
+                            </article>
                         </div>
-                    </div>
+
+                        <!-- 图库维护 -->
+                        <div class="two-col">
+                            <article class="panel">
+                                <div class="panel-head">
+                                    <h3 class="panel-title">感知哈希近重复扫描</h3>
+                                    <span class="muted small">先预览，再确认清理</span>
+                                </div>
+                                <p class="muted small mb">基于 16×16 dHash 汉明距离查找重编码、缩放、加水印的近似重复图。每组保留一张（优先已确认、文件存在、最早收录），其余删除。</p>
+                                <div class="form-inline">
+                                    <label for="dedup-threshold" class="field-label">相似阈值</label>
+                                    <input type="number" id="dedup-threshold" class="input input-sm input-num" min="0" max="128" value="24">
+                                    <span class="muted small">0–128，越大越宽松，推荐 20–28</span>
+                                    <button id="dedup-scan-btn" class="btn btn-sm btn-primary" type="button">扫描预览 (Dry-Run)</button>
+                                </div>
+                                <div id="dedup-result" class="maint-result hidden"></div>
+                            </article>
+                            <article class="panel">
+                                <div class="panel-head">
+                                    <h3 class="panel-title">缺失记录与孤立文件清理</h3>
+                                </div>
+                                <p class="muted small mb">清理“数据库有记录但文件已丢失”的条目，以及“图片目录中存在但数据库无记录”的孤立文件。</p>
+                                <div class="form-inline">
+                                    <div class="seg seg-sm" role="radiogroup" aria-label="清理范围" id="cleanup-type-seg">
+                                        <button type="button" class="seg-btn active" data-cleanup="all" role="radio" aria-checked="true">全部</button>
+                                        <button type="button" class="seg-btn" data-cleanup="db" role="radio" aria-checked="false">缺失记录</button>
+                                        <button type="button" class="seg-btn" data-cleanup="files" role="radio" aria-checked="false">孤立文件</button>
+                                    </div>
+                                    <button id="cleanup-btn" class="btn btn-sm btn-danger-soft" type="button">执行清理</button>
+                                </div>
+                                <div id="cleanup-result" class="maint-result hidden"></div>
+                            </article>
+                        </div>
+                    </section>
+
+                    <!-- ======================= TAB 3：别名与归档 ======================= -->
+                    <section id="tab-aliases" class="tab-content hidden" role="tabpanel" aria-label="别名与归档">
+                        <div class="page-head">
+                            <div>
+                                <h2 class="page-title">别名与 Bangumi 归档</h2>
+                                <p class="page-sub">同步 Bangumi Archive 角色/作品别名，测试名称匹配，维护别名字典</p>
+                            </div>
+                        </div>
+
+                        <article class="panel sync-panel">
+                            <div class="panel-head">
+                                <div class="panel-head-main">
+                                    <h3 class="panel-title">Bangumi Archive 同步中心</h3>
+                                    <span id="sync-status-badge" class="status-badge" data-status="unknown">读取中</span>
+                                    <span id="sync-update-flag" class="status-badge hidden" data-status="retrying">有新归档</span>
+                                </div>
+                                <div class="panel-actions">
+                                    <button id="sync-check-btn" class="btn btn-sm" type="button">检查归档更新</button>
+                                    <button id="sync-start-btn" class="btn btn-sm btn-primary" type="button">同步最新 Bangumi 归档</button>
+                                    <button id="import-alias-btn" class="btn btn-sm" type="button">导入本地 aliases.json</button>
+                                    <button id="sync-stop-btn" class="btn btn-sm btn-danger-soft" type="button" disabled>停止任务</button>
+                                </div>
+                            </div>
+                            <div id="sync-unavailable" class="notice notice-muted hidden">后端暂未提供 Bangumi 归档同步接口（/api/aliases/sync/status），仍可使用本地 aliases.json 导入与手动别名管理。</div>
+                            <div id="sync-error" class="notice notice-bad hidden"></div>
+
+                            <div class="sync-grid">
+                                <dl class="sync-info">
+                                    <div><dt>本地归档版本</dt><dd id="sync-local-version" class="mono">—</dd></div>
+                                    <div><dt>本地归档时间</dt><dd id="sync-local-updated">—</dd></div>
+                                    <div><dt>远端最新版本</dt><dd id="sync-remote-version" class="mono">—</dd></div>
+                                    <div><dt>远端归档时间</dt><dd id="sync-remote-updated">—</dd></div>
+                                    <div><dt>远端归档大小</dt><dd id="sync-remote-size">—</dd></div>
+                                    <div><dt>上次同步</dt><dd id="sync-last-sync">—</dd></div>
+                                    <div><dt>上次检查</dt><dd id="sync-last-check">—</dd></div>
+                                    <div><dt>自动更新</dt><dd id="sync-auto">—</dd></div>
+                                </dl>
+                                <div class="sync-counts">
+                                    <div class="sync-count">
+                                        <span class="kpi-label">Bangumi 归档别名</span>
+                                        <strong id="sync-bgm-count" class="kpi-value tone-accent">—</strong>
+                                    </div>
+                                    <div class="sync-count">
+                                        <span class="kpi-label">手动维护别名</span>
+                                        <strong id="sync-manual-count" class="kpi-value tone-ok">—</strong>
+                                    </div>
+                                    <div class="ratio-bar" aria-hidden="true">
+                                        <span id="sync-ratio-bgm" class="ratio-seg ratio-bgm"></span>
+                                        <span id="sync-ratio-manual" class="ratio-seg ratio-manual"></span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div id="sync-progress" class="progress-block hidden">
+                                <div class="progress-head">
+                                    <span id="sync-progress-label">同步中…</span>
+                                    <strong id="sync-progress-pct">0%</strong>
+                                </div>
+                                <div class="progress-track"><span id="sync-progress-fill" class="progress-fill"></span></div>
+                                <div id="sync-progress-meta" class="progress-meta"></div>
+                            </div>
+
+                            <div id="import-progress" class="progress-block hidden">
+                                <div class="progress-head">
+                                    <span id="progress-text">本地 aliases.json 导入中…</span>
+                                    <button id="stop-import-btn" class="btn btn-xs btn-danger-soft" type="button">停止导入</button>
+                                </div>
+                                <div class="progress-track"><span id="progress-fill" class="progress-fill"></span></div>
+                            </div>
+                        </article>
+
+                        <details id="resolver-card" class="panel resolver-card" open>
+                            <summary class="panel-head resolver-summary">
+                                <h3 class="panel-title">名称匹配测试器</h3>
+                                <span class="muted small">输入 AnimeTrace 返回名或搜索词，验证规范化与 Bangumi 别名命中</span>
+                            </summary>
+                            <div class="form-inline resolver-form">
+                                <input type="search" id="resolve-input" class="input" placeholder="例如：神尾観铃、丰川祥子、枢木 スザク" aria-label="名称匹配测试关键词" autocomplete="off">
+                                <button id="resolve-btn" class="btn btn-primary" type="button">测试匹配</button>
+                            </div>
+                            <div class="resolver-examples">
+                                <span class="muted small">示例：</span>
+                                <button type="button" class="chip chip-btn resolve-example" data-q="神尾観铃">神尾観铃</button>
+                                <button type="button" class="chip chip-btn resolve-example" data-q="丰川祥子">丰川祥子</button>
+                                <button type="button" class="chip chip-btn resolve-example" data-q="枢木 スザク">枢木 スザク</button>
+                            </div>
+                            <div id="resolve-result" class="resolve-result"></div>
+                        </details>
+
+                        <article class="panel">
+                            <div class="panel-head">
+                                <div class="panel-head-main">
+                                    <h3 class="panel-title">别名字典</h3>
+                                    <span id="alias-summary" class="muted small"></span>
+                                </div>
+                                <button id="add-alias-btn" class="btn btn-sm btn-primary" type="button">＋ 添加别名</button>
+                            </div>
+                            <div class="toolbar-row alias-toolbar">
+                                <input type="search" id="search-alias" class="input" placeholder="搜索原名或别名…" aria-label="搜索别名">
+                                <select id="alias-type-filter" class="input input-sm" aria-label="别名类型筛选">
+                                    <option value="">全部类型</option>
+                                    <option value="character">角色</option>
+                                    <option value="work">作品</option>
+                                </select>
+                                <select id="alias-source-filter" class="input input-sm" aria-label="别名来源筛选">
+                                    <option value="">全部来源</option>
+                                    <option value="bangumi">Bangumi 归档</option>
+                                    <option value="manual">手动添加</option>
+                                </select>
+                                <select id="alias-page-size" class="input input-sm" aria-label="每页条数">
+                                    <option value="25">25 条/页</option>
+                                    <option value="50">50 条/页</option>
+                                    <option value="100">100 条/页</option>
+                                </select>
+                                <button id="search-alias-btn" class="btn btn-sm" type="button">搜索</button>
+                            </div>
+                            <div id="alias-list" class="alias-list"></div>
+                            <div class="pager">
+                                <button id="alias-prev-page" class="btn btn-sm" type="button">‹ 上一页</button>
+                                <span class="pager-info">
+                                    第 <input type="number" id="alias-page-input" class="input input-sm input-num" min="1" value="1" aria-label="跳转页码"> / <span id="alias-total-pages">1</span> 页
+                                    <button id="alias-go-page" class="btn btn-xs" type="button">跳转</button>
+                                </span>
+                                <button id="alias-next-page" class="btn btn-sm" type="button">下一页 ›</button>
+                            </div>
+                        </article>
+                    </section>
+
+                    <!-- ======================= TAB 4：插件配置 ======================= -->
+                    <section id="tab-config" class="tab-content hidden" role="tabpanel" aria-label="插件配置">
+                        <div class="page-head config-head">
+                            <div>
+                                <h2 class="page-title">插件配置</h2>
+                                <p class="page-sub">修改后点击“保存配置”，部分设置需重启插件生效</p>
+                            </div>
+                            <div class="page-actions">
+                                <div class="search-box search-box-sm">
+                                    <svg class="ico search-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+                                    <input type="search" id="config-search" class="input input-sm" placeholder="搜索配置项（名称 / key / 说明）" aria-label="搜索配置项">
+                                </div>
+                                <span id="config-dirty-indicator" class="dirty-indicator hidden">● 0 项未保存</span>
+                                <button id="reset-config-btn" class="btn btn-sm" type="button">撤销修改</button>
+                                <button id="save-config-btn" class="btn btn-sm btn-primary" type="button">保存配置</button>
+                            </div>
+                        </div>
+                        <div class="config-split-layout">
+                            <div id="config-form" class="config-items-pane">
+                                <div class="empty-hint">正在读取配置定义…</div>
+                            </div>
+                            <aside id="config-category-nav" class="config-category-sidebar" aria-label="配置项分类导航"></aside>
+                        </div>
+                    </section>
+
+                    <!-- ======================= TAB 5：实时日志 ======================= -->
+                    <section id="tab-logs" class="tab-content hidden" role="tabpanel" aria-label="实时日志">
+                        <article class="panel log-panel">
+                            <div class="panel-head">
+                                <div class="panel-head-main">
+                                    <h3 class="panel-title">实时日志</h3>
+                                    <span id="log-live-dot" class="live-dot" title="实时轮询中"></span>
+                                    <span id="log-count" class="muted small">0 行</span>
+                                </div>
+                                <div class="panel-actions">
+                                    <div class="seg seg-sm" role="group" aria-label="日志级别过滤" id="log-level-seg">
+                                        <button type="button" class="seg-btn active" data-level="all">全部</button>
+                                        <button type="button" class="seg-btn" data-level="info">INFO</button>
+                                        <button type="button" class="seg-btn" data-level="warn">WARN</button>
+                                        <button type="button" class="seg-btn" data-level="error">ERROR</button>
+                                        <button type="button" class="seg-btn" data-level="debug">DEBUG</button>
+                                    </div>
+                                    <input type="search" id="log-keyword" class="input input-sm" placeholder="关键词高亮过滤" aria-label="日志关键词过滤">
+                                    <button id="log-pause-btn" class="btn btn-sm" type="button" aria-pressed="false">⏸ 暂停</button>
+                                    <label class="check-label"><input type="checkbox" id="log-auto-scroll" checked> 自动滚动</label>
+                                    <button id="log-clear-btn" class="btn btn-sm" type="button">清空视图</button>
+                                </div>
+                            </div>
+                            <div id="log-output" class="log-output" role="log" aria-live="off"></div>
+                        </article>
+                    </section>
                 </main>
 
-                <!-- Broad Footer with Folder-Like Link Headings -->
-                <footer class="retro-window desktop-footer">
-                    <div>
-                        <span class="folder-heading">处理流程</span>
-                        <div>图片筛选 · 角色识别 · 标签归档</div>
-                    </div>
-                    <div>
-                        <span class="folder-heading">快捷操作</span>
-                        <div>单击: 检视 | 双击: 原图 | Space: 确认</div>
-                    </div>
-                    <div>
-                        <span class="folder-heading">存储设置</span>
-                        <div>图库与缩略图由插件配置管理</div>
-                    </div>
-                    <div>
-                        <span class="folder-heading">AstrBot 插件</span>
-                        <div>AstrBot Plugin CollectImage</div>
-                    </div>
+                <footer class="app-footer">
+                    <span>AstrBot Plugin · CollectImage</span>
+                    <span class="muted">← / K 上一张 · → / J 下一张 · Space 确认 · Z 原图 · Ctrl+S 保存 · ? 快捷键</span>
                 </footer>
             </div>
         </div>
 
-        <!-- 导入原画弹窗 (Retro Upload Dialog) -->
-        <div id="import-modal" class="fixed inset-0 z-50 hidden" style="position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.65); padding: 16px;">
-            <div class="retro-window" style="width: 100%; max-width: 480px;">
-                <div class="retro-titlebar">
-                    <div class="retro-titlebar-left">
-                        <span class="retro-ornament-box" aria-hidden="true"></span>
-                        <span>导入图片</span>
-                    </div>
+        <!-- ============================== 导入图片弹窗 ============================== -->
+        <div id="import-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="import-modal-title">
+            <div class="modal-backdrop" data-close-modal></div>
+            <div class="modal-card">
+                <div class="modal-head">
+                    <h3 id="import-modal-title">导入图片</h3>
+                    <button type="button" class="modal-close" data-close-modal aria-label="关闭">×</button>
                 </div>
-                <div class="retro-well" style="padding: 18px; text-align: center; cursor: pointer;" id="drop-zone">
+                <div id="drop-zone" class="drop-zone" tabindex="0" role="button" aria-label="点击或拖拽图片上传">
                     <input type="file" id="file-input" accept="image/*" multiple class="hidden">
-                    <div style="font-family: var(--dp-typography-display); font-size: 24px; font-weight: 900; margin-bottom: 6px;">DROP IMAGES HERE</div>
-                    <p style="font-size: 14px; font-weight: 700;">点击或拖拽图片到此处上传入库</p>
-                    <p style="font-family: var(--dp-typography-mono); font-size: 12px; margin-top: 4px;">支持 JPG / PNG / GIF / WebP / BMP 格式</p>
+                    <div class="drop-zone-title">拖拽图片到此处</div>
+                    <p class="muted">或点击选择文件 · 支持 JPG / PNG / GIF / WebP / BMP</p>
                 </div>
-                <div id="file-list" class="retro-well hidden" style="margin-top: 8px; padding: 8px; max-height: 150px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px;"></div>
-                <div style="margin-top: 10px; display: flex; justify-content: flex-end; gap: 8px;">
-                    <button id="cancel-import-btn" class="retro-key" type="button">取消</button>
-                    <button id="start-import-btn" class="retro-key retro-key-primary" type="button">开始导入</button>
-                </div>
-            </div>
-        </div>
-
-        <!-- 大图放大检视弹窗 (保留 detail-modal ID 兼容) -->
-        <div id="detail-modal" class="hidden" style="position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 16px;">
-            <div class="modal-overlay" id="detail-modal-overlay"  style="position: absolute; inset: 0;"></div>
-            <div class="retro-window" style="position: relative; z-index: 10; width: 100%; max-width: 780px;">
-                <div class="retro-titlebar">
-                    <div class="retro-titlebar-left">
-                        <span class="retro-ornament-box" aria-hidden="true"></span>
-                        <span>查看原图</span>
-                    </div>
-                    <button class="close retro-key" type="button" style="padding: 1px 8px; font-size: 11px;">关闭 [X]</button>
-                </div>
-                <div class="retro-well" style="padding: 12px; text-align: center; max-height: 78vh; overflow: auto;">
-                    <img id="zoom-modal-image" src="" alt="原画大图" style="max-width: 100%; max-height: 70vh; object-fit: contain;">
+                <div id="file-list" class="file-list hidden"></div>
+                <div class="modal-foot">
+                    <button id="cancel-import-btn" class="btn" type="button">取消</button>
+                    <button id="start-import-btn" class="btn btn-primary" type="button">开始导入</button>
                 </div>
             </div>
         </div>
 
-        <!-- 添加别名弹窗 -->
-        <div id="alias-modal" class="hidden" style="position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.65); padding: 16px;">
-            <div class="retro-window" style="width: 100%; max-width: 440px;">
-                <div class="retro-titlebar">
-                    <div class="retro-titlebar-left">
-                        <span class="retro-ornament-box" aria-hidden="true"></span>
-                        <span>添加别名</span>
-                    </div>
-                    <button type="button" class="close retro-key" style="padding: 1px 6px; font-size: 11px;" >[X]</button>
+        <!-- ============================== 原图灯箱 ============================== -->
+        <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true" aria-label="原图灯箱" tabindex="-1">
+            <div class="lb-topbar">
+                <div class="lb-title-wrap">
+                    <strong id="lb-title" class="lb-title">原图</strong>
+                    <span id="lb-meta" class="lb-meta"></span>
                 </div>
-                <form id="add-alias-form" class="retro-well" style="padding: 14px; display: flex; flex-direction: column; gap: 10px;">
+                <div class="lb-tools">
+                    <span id="lb-counter" class="lb-counter"></span>
+                    <button type="button" id="lb-zoom-out" class="lb-btn" title="缩小 (-)" aria-label="缩小">−</button>
+                    <span id="lb-zoom-label" class="lb-zoom-label">100%</span>
+                    <button type="button" id="lb-zoom-in" class="lb-btn" title="放大 (+)" aria-label="放大">＋</button>
+                    <button type="button" id="lb-fit" class="lb-btn lb-btn-text" title="适应屏幕 (0)">适应</button>
+                    <button type="button" id="lb-actual" class="lb-btn lb-btn-text" title="原始像素 1:1 (1)">1:1</button>
+                    <a id="lb-download" class="lb-btn lb-btn-text" href="#" download title="下载原图">⇩ 下载</a>
+                    <button type="button" id="lb-close" class="lb-btn" title="关闭 (Esc / Z)" aria-label="关闭灯箱">×</button>
+                </div>
+            </div>
+            <div id="lb-stage" class="lb-stage">
+                <div id="lb-loading" class="lb-loading hidden">加载原图中…</div>
+                <img id="lb-image" alt="原图" draggable="false">
+            </div>
+            <button type="button" id="lb-prev" class="lb-nav lb-nav-prev" title="上一张 (←)" aria-label="上一张">‹</button>
+            <button type="button" id="lb-next" class="lb-nav lb-nav-next" title="下一张 (→)" aria-label="下一张">›</button>
+            <div class="lb-hint">滚轮缩放 · 拖拽平移 · 双击切换 适应/1:1 · ← → 切换</div>
+        </div>
+
+        <!-- ============================== 添加别名弹窗 ============================== -->
+        <div id="alias-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="alias-modal-title">
+            <div class="modal-backdrop" data-close-modal></div>
+            <div class="modal-card modal-card-sm">
+                <div class="modal-head">
+                    <h3 id="alias-modal-title">添加别名</h3>
+                    <button type="button" class="modal-close" data-close-modal aria-label="关闭">×</button>
+                </div>
+                <form id="add-alias-form" class="form-stack">
                     <div>
-                        <label for="alias-type" style="display: block; font-family: var(--dp-typography-mono); font-size: 12px; font-weight: 700; margin-bottom: 4px;">类型 (TYPE):</label>
-                        <select id="alias-type" class="retro-input" style="width: 100%;">
-                            <option value="character">角色 (CHARACTER)</option>
-                            <option value="work">作品 (WORK)</option>
+                        <label for="alias-type" class="field-label">类型</label>
+                        <select id="alias-type" class="input">
+                            <option value="character">角色</option>
+                            <option value="work">作品</option>
                         </select>
                     </div>
                     <div>
-                        <label for="alias-original" style="display: block; font-family: var(--dp-typography-mono); font-size: 12px; font-weight: 700; margin-bottom: 4px;">原名 (日文/标准名):</label>
-                        <input type="text" id="alias-original" class="retro-input" style="width: 100%;" placeholder="例如: 辻倉朱比華" required>
+                        <label for="alias-original" class="field-label">原名（日文 / 标准名）</label>
+                        <input type="text" id="alias-original" class="input" placeholder="例如：辻倉朱比華" required>
                     </div>
                     <div>
-                        <label for="alias-name" style="display: block; font-family: var(--dp-typography-mono); font-size: 12px; font-weight: 700; margin-bottom: 4px;">别名 (中文/简体):</label>
-                        <input type="text" id="alias-name" class="retro-input" style="width: 100%;" placeholder="例如: 辻仓朱比华" required>
+                        <label for="alias-name" class="field-label">别名（中文 / 简体 / 昵称）</label>
+                        <input type="text" id="alias-name" class="input" placeholder="例如：辻仓朱比华" required>
                     </div>
-                    <div style="display: flex; gap: 8px; padding-top: 6px;">
-                        <button type="submit" class="retro-key retro-key-primary" style="flex: 1;">+ 确认添加</button>
-                        <button type="button" id="cancel-alias-btn" class="retro-key" style="flex: 1;">取消</button>
+                    <div class="modal-foot">
+                        <button type="button" id="cancel-alias-btn" class="btn">取消</button>
+                        <button type="submit" class="btn btn-primary">确认添加</button>
                     </div>
                 </form>
             </div>
         </div>
-    </div>
 
-    <!-- 自定义确认弹窗 (Retro System Dialog) -->
-    <div id="confirm-modal" class="hidden" style="position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 16px;">
-        <div id="confirm-overlay" style="position: absolute; inset: 0; background: rgba(0,0,0,0.65);"></div>
-        <div class="retro-window" style="position: relative; z-index: 10; width: 100%; max-width: 400px;">
-            <div class="retro-titlebar retro-titlebar-pink">
-                <div class="retro-titlebar-left">
-                    <span class="retro-ornament-box" aria-hidden="true"></span>
-                    <span id="confirm-title">确认操作</span>
+        <!-- ============================== 快捷键浮层 ============================== -->
+        <div id="shortcuts-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="shortcuts-modal-title">
+            <div class="modal-backdrop" data-close-modal></div>
+            <div class="modal-card modal-card-sm">
+                <div class="modal-head">
+                    <h3 id="shortcuts-modal-title">键盘快捷键</h3>
+                    <button type="button" class="modal-close" data-close-modal aria-label="关闭">×</button>
                 </div>
-            </div>
-            <div class="retro-well" style="padding: 14px; margin-bottom: 8px;">
-                <p id="confirm-message" style="font-size: 14px; font-weight: 700;">确定要执行此操作吗？</p>
-            </div>
-            <div style="display: flex; justify-content: flex-end; gap: 8px;">
-                <button id="confirm-cancel" class="retro-key" type="button">取消 (CANCEL)</button>
-                <button id="confirm-ok" class="retro-key retro-key-primary" type="button">确定执行 (OK)</button>
+                <dl class="kbd-list">
+                    <div><dt><kbd>←</kbd> / <kbd>K</kbd></dt><dd>上一张图片（自动滚动入视口）</dd></div>
+                    <div><dt><kbd>→</kbd> / <kbd>J</kbd></dt><dd>下一张图片（到底自动加载更多）</dd></div>
+                    <div><dt><kbd>Space</kbd></dt><dd>确认归档并跳到下一张待校对</dd></div>
+                    <div><dt><kbd>Z</kbd></dt><dd>打开 / 关闭原图灯箱</dd></div>
+                    <div><dt><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>S</kbd></dt><dd>保存角色与描述修改</dd></div>
+                    <div><dt><kbd>/</kbd></dt><dd>聚焦搜索框</dd></div>
+                    <div><dt><kbd>Esc</kbd></dt><dd>关闭弹窗 / 退出批量选择</dd></div>
+                    <div><dt>灯箱内 <kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd> <kbd>1</kbd></dt><dd>放大 / 缩小 / 适应屏幕 / 原始像素</dd></div>
+                    <div><dt><kbd>?</kbd></dt><dd>显示本帮助</dd></div>
+                </dl>
             </div>
         </div>
     </div>
 
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-    <script src="/web/app.js?v=20261118-sticky"></script>
+    <!-- ============================== 确认弹窗 ============================== -->
+    <div id="confirm-modal" class="modal modal-top hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+        <div id="confirm-overlay" class="modal-backdrop"></div>
+        <div class="modal-card modal-card-sm">
+            <div class="modal-head">
+                <h3 id="confirm-title">确认操作</h3>
+            </div>
+            <p id="confirm-message" class="confirm-message">确定要执行此操作吗？</p>
+            <div class="modal-foot">
+                <button id="confirm-cancel" class="btn" type="button">取消</button>
+                <button id="confirm-ok" class="btn btn-primary" type="button">确定</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="/web/app.js?v=20261217-ux"></script>
 </body>
 </html>
